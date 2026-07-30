@@ -1,0 +1,23 @@
+# Superpowers brainstorming session artifacts
+.superpowers/
+
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+
+# Environment
+.env
+.env*.local
+
+# Build & test output
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# OS
+.DS_Store
