@@ -43,3 +43,15 @@ describe('palette meets WCAG AA', () => {
     expect(contrastRatio(LAITON, PARCHEMIN)).toBeGreaterThanOrEqual(3)
   })
 })
+
+describe('interactive states meet WCAG AA', () => {
+  // Outline Button hover state: label-caps text (0.625rem, small text) on a
+  // brass fill. --nuit on --laiton alone measures 4.39:1 — below the 4.5:1
+  // small-text floor. Button.tsx uses a dedicated, darker hover-text colour
+  // instead of --nuit for this pairing; see Button.tsx and task-2-report.md.
+  const BUTTON_HOVER_TEXT = '#111F17'
+
+  it('outline button hover text reaches 4.5:1 on brass fill (small text)', () => {
+    expect(contrastRatio(BUTTON_HOVER_TEXT, LAITON)).toBeGreaterThanOrEqual(4.5)
+  })
+})
