@@ -178,12 +178,14 @@ Direction: **Tradition modernisée**, premium treatment. Derived from the club's
 | `--nuit` | `#14251B` | Hero overlays, deepest ground |
 | `--foret` | `#1F3D2B` | Headings, primary surfaces |
 | `--sauge` | `#3E6B4A` | Secondary surfaces |
-| `--laiton` | `#B8894A` | Accent, borders, links |
+| `--laiton` | `#A97E44` | Accent, borders, links |
 | `--laiton-clair` | `#D9B676` | Accent on dark ground |
 | `--parchemin` | `#F5F1E6` | Page background |
 | `--parchemin-2` | `#EDE7D6` | Alternating sections |
 
 Body text on parchment uses `#3d4249`; secondary text `#5a6159`. All combinations must meet WCAG AA (4.5:1 for body, 3:1 for large text) — verify during implementation, particularly brass on parchment, which is the pairing most likely to fail.
+
+**Measured during implementation (Task 2):** the originally specified brass `#B8894A` reached only 2.77:1 on parchment, below the 3:1 floor for large text and non-text contrast. It was darkened to `#A97E44`, measured at 3.23:1. That clears large text, borders, and rules — but **not** the 4.5:1 required for small text. Brass therefore may not be used as a text colour at label sizes; small-caps labels use `--foret` on light grounds. Light brass `--laiton-clair` on dark grounds is unaffected and remains the accent for hero and footer text.
 
 ### Typography
 
