@@ -21,3 +21,9 @@ test-results/
 
 # OS
 .DS_Store
+
+# TypeScript / Next.js build artifacts
+*.tsbuildinfo
+
+# Vercel
+.vercel
