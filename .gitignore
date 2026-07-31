@@ -27,3 +27,6 @@ test-results/
 
 # Vercel
 .vercel
+
+# Claude Code local machine settings (may capture keys in allowlisted commands)
+.claude/settings.local.json
