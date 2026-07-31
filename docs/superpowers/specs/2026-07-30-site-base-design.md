@@ -105,9 +105,18 @@ Deliberately minimal, with two justified exceptions: `alt_text` so the site work
 
 ### `profiles`
 
-`id` (FK → `auth.users`, PK) · `display_name` · `role` (`author` \| `admin`) · `created_at`
+`id` (FK → `auth.users`, PK) · `display_name` · `role` (`member` \| `author` \| `admin`, default `member`) · `created_at`
 
-Needed to sign posts with a human name and to separate "can publish" from "can manage accounts". This is the table that gains a `member` role when carpooling arrives.
+Needed to sign posts with a human name and to separate "can publish" from "can manage accounts".
+
+**The `member` role arrived earlier than planned, for security reasons.** It was originally scheduled to appear with carpooling. During implementation, review found that a `role` defaulting to `author` combined with Supabase's signup endpoint being enabled meant anyone holding the public anon key could register themselves and become a publisher — reading every draft and gaining write access to posts, gallery, and storage. The absence of a signup page in the application is not a control, because the auth endpoint is reachable directly with no application code involved.
+
+Two independent defences are therefore in place, and both are required:
+
+1. Signup is disabled in Supabase Auth configuration. This must also be set on the hosted project — `config.toml` binds only the local stack.
+2. `role` defaults to `member`, and the `handle_new_user` trigger inserts it explicitly, so account creation fails closed. `is_publisher()` accepts only `author` and `admin`. If signup is ever re-enabled, a new account still cannot publish.
+
+Additionally, `authenticated` holds a **column-scoped** `UPDATE` grant on `display_name` only. Postgres enforces column privileges independently of row-level security, so a member cannot promote itself by writing to `role`.
 
 ### Row-level security
 
