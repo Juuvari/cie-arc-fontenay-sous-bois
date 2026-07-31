@@ -1,10 +1,13 @@
 create extension if not exists "uuid-ossp";
 
 -- Publisher accounts. Extends auth.users with a display name and a role.
+-- 'member' is not a publisher (see is_publisher() in 0002) — it is the safe
+-- default for any account that isn't explicitly promoted by an admin, and is
+-- also the role planned for the future carpooling feature.
 create table public.profiles (
   id uuid primary key references auth.users on delete cascade,
   display_name text not null,
-  role text not null default 'author' check (role in ('author', 'admin')),
+  role text not null default 'member' check (role in ('member', 'author', 'admin')),
   created_at timestamptz not null default now()
 );
 
@@ -68,18 +71,22 @@ create trigger posts_touch_updated_at
   before update on public.posts
   for each row execute function public.touch_updated_at();
 
--- Create a profile automatically whenever an admin creates an auth user.
+-- Create a profile automatically whenever an auth user is created — whether
+-- by an admin via the service role, or (should signup ever be re-enabled)
+-- by a stranger via the public API. Always lands as 'member': promotion to
+-- 'author'/'admin' is a separate, deliberate admin action, never implicit.
 create function public.handle_new_user() returns trigger as $$
 begin
-  insert into public.profiles (id, display_name)
-  values (new.id, coalesce(new.raw_user_meta_data->>'display_name', split_part(new.email, '@', 1)));
+  insert into public.profiles (id, display_name, role)
+  values (new.id, coalesce(new.raw_user_meta_data->>'display_name', split_part(new.email, '@', 1)), 'member');
   return new;
 end;
-$$ language plpgsql security definer;
+$$ language plpgsql security definer set search_path = public, pg_catalog;
 
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
 insert into storage.buckets (id, name, public)
-values ('media', 'media', true);
+values ('media', 'media', true)
+on conflict (id) do nothing;

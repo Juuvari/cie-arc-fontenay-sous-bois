@@ -18,6 +18,45 @@ export function anonClient(): SupabaseClient {
   })
 }
 
+/**
+ * Creates a real auth user with no publisher promotion (role stays the
+ * 'member' default from handle_new_user), signs in as them, and returns a
+ * client that carries their session — subject to RLS as an authenticated
+ * non-publisher. Caller is responsible for cleanup via deleteUser().
+ */
+export async function createMemberClient(): Promise<{
+  client: SupabaseClient
+  userId: string
+}> {
+  const admin = serviceClient()
+  const email = `membre-${crypto.randomUUID()}@example.test`
+  const password = 'mot-de-passe-de-test-1234'
+
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  })
+  if (error || !data.user) {
+    throw error ?? new Error("échec de création de l'utilisateur de test")
+  }
+
+  const member = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { error: signInError } = await member.auth.signInWithPassword({ email, password })
+  if (signInError) {
+    throw signInError
+  }
+
+  return { client: member, userId: data.user.id }
+}
+
+/** Cascades to the profiles row via the FK's on delete cascade. */
+export async function deleteUser(userId: string) {
+  await serviceClient().auth.admin.deleteUser(userId)
+}
+
 export async function seedPosts() {
   const admin = serviceClient()
 

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll } from 'vitest'
-import { anonClient, seedPosts } from './helpers'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { anonClient, seedPosts, createMemberClient, deleteUser } from './helpers'
 
 beforeAll(async () => {
   await seedPosts()
@@ -66,6 +66,31 @@ describe('anonymous write access is refused', () => {
     const { error } = await anonClient()
       .from('gallery_albums')
       .insert({ slug: 'intrus', title: 'Intrus' })
+    expect(error).not.toBeNull()
+  })
+})
+
+// Every write test above uses the anon role, which has no INSERT/UPDATE/DELETE
+// grant on posts at all — so those assertions hold regardless of whether the
+// RLS write policy is correct; the grant layer alone would refuse them. This
+// block instead uses a signed-in user who is authenticated but not a
+// publisher (role stays the 'member' default), which *does* hold table-level
+// write grants and is refused only if is_publisher() and the write policy are
+// actually doing their job.
+describe('a signed-in member (not a publisher) is refused', () => {
+  let memberId: string | undefined
+
+  afterAll(async () => {
+    if (memberId) await deleteUser(memberId)
+  })
+
+  it('cannot insert a post', async () => {
+    const { client, userId } = await createMemberClient()
+    memberId = userId
+
+    const { error } = await client
+      .from('posts')
+      .insert({ slug: 'intrus-membre', title: 'Intrus membre' })
     expect(error).not.toBeNull()
   })
 })
