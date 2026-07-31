@@ -21,7 +21,7 @@ const LIST_COLUMNS = 'id, slug, title, excerpt, cover_image_path, published_at'
 export async function listPublishedPosts(
   page = 1,
   perPage = 9,
-): Promise<{ posts: PostSummary[]; total: number }> {
+): Promise<{ posts: PostSummary[]; total: number; unavailable: boolean }> {
   const supabase = await createServerClient()
   const from = (page - 1) * perPage
 
@@ -32,11 +32,12 @@ export async function listPublishedPosts(
     .range(from, from + perPage - 1)
 
   if (error) {
-    // A failed query must not be indistinguishable from a genuinely empty
-    // result — swallowing this would render a database outage as a quiet
-    // "no news this month".
+    // Per spec §9, a database outage must not take the page down — static
+    // pages (and this one, gracefully) keep rendering. Log server-side and
+    // hand the caller an explicit "unavailable" flag it can render
+    // distinctly from a genuinely empty result, instead of throwing.
     console.error('listPublishedPosts: query failed', error)
-    throw new Error('Impossible de charger les actualités.')
+    return { posts: [], total: 0, unavailable: true }
   }
 
   return {
@@ -49,6 +50,7 @@ export async function listPublishedPosts(
       publishedAt: row.published_at!,
     })),
     total: count ?? 0,
+    unavailable: false,
   }
 }
 

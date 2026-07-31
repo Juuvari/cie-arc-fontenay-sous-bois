@@ -14,14 +14,18 @@ export default async function ActualitesPage({
 }) {
   const { page } = await searchParams
   const current = Math.max(1, Math.floor(Number(page ?? '1')) || 1)
-  const { posts, total } = await listPublishedPosts(current, PER_PAGE)
+  const { posts, total, unavailable } = await listPublishedPosts(current, PER_PAGE)
   const pageCount = Math.max(1, Math.ceil(total / PER_PAGE))
 
   return (
     <>
       <SectionHeading kicker="Vie de la compagnie" title="Actualités" />
 
-      {posts.length === 0 ? (
+      {unavailable ? (
+        <p className="text-secondaire">
+          Les actualités sont temporairement indisponibles.
+        </p>
+      ) : posts.length === 0 ? (
         <p className="text-secondaire">Aucune actualité pour le moment.</p>
       ) : (
         <div className="grid gap-6 md:grid-cols-3">
