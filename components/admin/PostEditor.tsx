@@ -1,0 +1,96 @@
+'use client'
+
+import { useActionState, useState } from 'react'
+import { useEditor, EditorContent } from '@tiptap/react'
+import { editorExtensions } from '@/lib/tiptap/extensions'
+import { EditorToolbar } from './EditorToolbar'
+import { savePost } from '@/app/admin/articles/actions'
+import type { TipTapDoc } from '@/lib/tiptap/render'
+
+export type PostFormValues = {
+  id?: string
+  title: string
+  excerpt: string
+  slug: string
+  content: TipTapDoc
+  status: 'draft' | 'published'
+}
+
+const EMPTY_DOC: TipTapDoc = { type: 'doc', content: [] }
+
+type FormState = { error?: string; saved?: boolean }
+
+export function PostEditor({ initial }: { initial?: PostFormValues }) {
+  const [status, setStatus] = useState<'draft' | 'published'>(
+    initial?.status ?? 'draft',
+  )
+
+  const editor = useEditor({
+    extensions: editorExtensions,
+    content: initial?.content ?? EMPTY_DOC,
+    immediatelyRender: false,
+    editorProps: {
+      attributes: { 'aria-label': 'Contenu', role: 'textbox', class: 'prose-club min-h-64 p-4 focus:outline-none' },
+    },
+  })
+
+  const [state, formAction, pending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => {
+      formData.set('content', JSON.stringify(editor?.getJSON() ?? EMPTY_DOC))
+      const result = await savePost(formData)
+      return result ?? { saved: true }
+    },
+    {},
+  )
+
+  return (
+    <form action={formAction} className="flex flex-col gap-5">
+      {initial?.id && <input type="hidden" name="id" value={initial.id} />}
+
+      <label className="flex flex-col gap-1">
+        <span className="label-caps text-foret">Titre</span>
+        <input name="title" required defaultValue={initial?.title}
+          className="rounded-sm border border-foret/25 px-3 py-2 text-lg" />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="label-caps text-foret">Chapô</span>
+        <textarea name="excerpt" required rows={2} defaultValue={initial?.excerpt}
+          className="rounded-sm border border-foret/25 px-3 py-2" />
+        <span className="text-xs text-secondaire">
+          Résumé affiché sur les cartes et dans les résultats de recherche.
+        </span>
+      </label>
+
+      <div>
+        <span className="label-caps mb-1 block text-foret">Contenu</span>
+        <div className="rounded-sm border border-foret/25 bg-white">
+          <EditorToolbar editor={editor} />
+          <EditorContent editor={editor} />
+        </div>
+      </div>
+
+      <fieldset className="flex gap-6">
+        <legend className="label-caps mb-2 text-foret">Statut</legend>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="status" value="draft"
+            checked={status === 'draft'} onChange={() => setStatus('draft')} />
+          <span>Brouillon</span>
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="status" value="published"
+            checked={status === 'published'} onChange={() => setStatus('published')} />
+          <span>Publié</span>
+        </label>
+      </fieldset>
+
+      {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
+      {state.saved && <p role="status" className="text-sm text-foret">Article enregistré.</p>}
+
+      <button type="submit" disabled={pending}
+        className="label-caps self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60">
+        {pending ? 'Enregistrement…' : 'Enregistrer'}
+      </button>
+    </form>
+  )
+}
