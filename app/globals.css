@@ -46,3 +46,39 @@
   letter-spacing: var(--tracking-eyebrow);
   font-size: 0.625rem;
 }
+
+@layer components {
+  .prose-club h2 {
+    font-size: 1.6rem;
+    margin: 2.5rem 0 0.75rem;
+  }
+
+  .prose-club h3 {
+    font-size: 1.25rem;
+    margin: 2rem 0 0.5rem;
+  }
+
+  .prose-club p {
+    line-height: 1.75;
+    margin-bottom: 1.25rem;
+    max-width: 68ch;
+  }
+
+  .prose-club ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .prose-club li {
+    line-height: 1.75;
+    margin-bottom: 0.375rem;
+  }
+
+  .prose-club a {
+    color: var(--color-foret);
+    text-decoration: underline;
+    text-decoration-color: var(--color-laiton);
+    text-underline-offset: 3px;
+  }
+}
