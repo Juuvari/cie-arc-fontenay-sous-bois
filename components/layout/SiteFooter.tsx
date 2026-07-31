@@ -28,7 +28,11 @@ export function SiteFooter() {
           </nav>
         </div>
 
-        <p className="mt-10 border-t border-parchemin/15 pt-6 text-xs text-parchemin/50">
+        {/* text-parchemin/50 (the brief's original value) composited over
+            bg-foret measures ~3.90:1 for this 12px (text-xs) line, below the
+            4.5:1 AA floor. text-parchemin/70 composites to ~6.06:1. See
+            task-3-report.md for the full arithmetic. */}
+        <p className="mt-10 border-t border-parchemin/15 pt-6 text-xs text-parchemin/70">
           {`© ${new Date().getFullYear()} Compagnie d'Arc de Fontenay-sous-Bois`}
         </p>
       </div>
