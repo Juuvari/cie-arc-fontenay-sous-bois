@@ -17,6 +17,18 @@ export async function createPublisher(
     user_metadata: { display_name: 'Testeur' },
   })
   if (error) throw error
+
+  // handle_new_user() (0001_initial_schema.sql) always creates the profile
+  // as 'member' — promotion to a publisher role is a deliberate, separate
+  // step, never implicit. This fixture is named createPublisher, so it does
+  // that step itself: the admin gate in app/admin/layout.tsx only lets
+  // 'author'/'admin' profiles reach the admin shell.
+  const { error: roleError } = await admin
+    .from('profiles')
+    .update({ role: 'author' })
+    .eq('id', data.user.id)
+  if (roleError) throw roleError
+
   return data.user.id
 }
 

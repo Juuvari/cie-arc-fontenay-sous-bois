@@ -41,7 +41,13 @@ test('wrong credentials show an error and do not sign in', async ({ page }) => {
   await page.getByLabel('Mot de passe').fill('mauvais-mot-de-passe')
   await page.getByRole('button', { name: 'Se connecter' }).click()
 
-  await expect(page.getByRole('alert')).toContainText(/identifiants/i)
+  // Scoped to the form: Next's App Router also mounts a permanent
+  // role="alert" live region (in a shadow root under <body>, for announcing
+  // client-side navigations to screen readers) that otherwise makes a
+  // page-wide getByRole('alert') ambiguous. Our own error alert always
+  // renders inside <form>, so scoping there disambiguates without touching
+  // what the assertion checks.
+  await expect(page.locator('form').getByRole('alert')).toContainText(/identifiants/i)
   await expect(page).toHaveURL(/\/admin\/login/)
 })
 

@@ -11,6 +11,9 @@ const LAITON_CLAIR = '#D9B676'
 const PARCHEMIN = '#F5F1E6'
 const BODY = '#3d4249'
 const SECONDARY = '#5a6159'
+// Used for the admin login form's error alert (text-sm, small text). See
+// app/globals.css and task-7-report.md.
+const ALERTE = '#B91C1C'
 
 describe('contrastRatio', () => {
   it('returns 21 for black on white', () => {
@@ -41,6 +44,10 @@ describe('palette meets WCAG AA', () => {
 
   it('brass on parchment reaches at least 3:1 (large text and borders only)', () => {
     expect(contrastRatio(LAITON, PARCHEMIN)).toBeGreaterThanOrEqual(3)
+  })
+
+  it('alert text on parchment reaches 4.5:1 (small text)', () => {
+    expect(contrastRatio(ALERTE, PARCHEMIN)).toBeGreaterThanOrEqual(4.5)
   })
 })
 
