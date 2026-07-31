@@ -18,6 +18,7 @@ export async function savePost(formData: FormData) {
   const title = String(formData.get('title') ?? '').trim()
   const excerpt = String(formData.get('excerpt') ?? '').trim()
   const status = formData.get('status') === 'published' ? 'published' : 'draft'
+  const coverImagePath = String(formData.get('coverImagePath') ?? '') || null
 
   if (!title) return { error: 'Le titre est obligatoire.' }
 
@@ -36,6 +37,7 @@ export async function savePost(formData: FormData) {
         excerpt,
         content: content as Json,
         status,
+        cover_image_path: coverImagePath,
         published_at: status === 'published' ? new Date().toISOString() : null,
       })
       .eq('id', id)
@@ -51,6 +53,7 @@ export async function savePost(formData: FormData) {
       excerpt,
       content: content as Json,
       status,
+      cover_image_path: coverImagePath,
       author_id: user.id,
       published_at: status === 'published' ? new Date().toISOString() : null,
     })

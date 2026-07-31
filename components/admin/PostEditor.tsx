@@ -4,6 +4,7 @@ import { useActionState, useState } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { editorExtensions } from '@/lib/tiptap/extensions'
 import { EditorToolbar } from './EditorToolbar'
+import { MediaUploader } from './MediaUploader'
 import { savePost } from '@/app/admin/articles/actions'
 import type { TipTapDoc } from '@/lib/tiptap/render'
 
@@ -14,6 +15,7 @@ export type PostFormValues = {
   slug: string
   content: TipTapDoc
   status: 'draft' | 'published'
+  coverImagePath?: string | null
 }
 
 const EMPTY_DOC: TipTapDoc = { type: 'doc', content: [] }
@@ -23,6 +25,9 @@ type FormState = { error?: string; saved?: boolean }
 export function PostEditor({ initial }: { initial?: PostFormValues }) {
   const [status, setStatus] = useState<'draft' | 'published'>(
     initial?.status ?? 'draft',
+  )
+  const [coverPath, setCoverPath] = useState<string | null>(
+    initial?.coverImagePath ?? null,
   )
 
   const editor = useEditor({
@@ -77,6 +82,13 @@ export function PostEditor({ initial }: { initial?: PostFormValues }) {
           <EditorContent editor={editor} />
         </div>
       </div>
+
+      <MediaUploader
+        label="Image de couverture"
+        prefix="posts"
+        onUploaded={(uploads) => setCoverPath(uploads[0]?.path ?? null)}
+      />
+      <input type="hidden" name="coverImagePath" value={coverPath ?? ''} />
 
       <fieldset className="flex gap-6">
         <legend className="label-caps mb-2 text-foret">Statut</legend>
