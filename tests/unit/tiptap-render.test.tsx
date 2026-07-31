@@ -31,6 +31,34 @@ describe('renderTipTap', () => {
     expect(html).toBe('<h2>Le tir du roi</h2>')
   })
 
+  it('clamps level 1 to h2, so the editor can never emit a second h1', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'heading',
+          attrs: { level: 1 },
+          content: [{ type: 'text', text: 'Titre usurpé' }],
+        },
+      ],
+    })
+    expect(html).toBe('<h2>Titre usurpé</h2>')
+  })
+
+  it('clamps an out-of-range level to h2', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'heading',
+          attrs: { level: 7 },
+          content: [{ type: 'text', text: 'Niveau invalide' }],
+        },
+      ],
+    })
+    expect(html).toBe('<h2>Niveau invalide</h2>')
+  })
+
   it('applies bold and italic marks', () => {
     const html = render({
       type: 'doc',

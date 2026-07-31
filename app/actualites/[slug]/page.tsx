@@ -2,7 +2,7 @@ import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import { getPublishedPost } from '@/lib/posts'
 import { renderTipTap } from '@/lib/tiptap/render'
-import { mediaUrl } from '@/components/news/NewsCard'
+import { mediaUrl } from '@/lib/media'
 
 export async function generateMetadata({
   params,

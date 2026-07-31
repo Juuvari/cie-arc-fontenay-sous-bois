@@ -13,7 +13,7 @@ export default async function ActualitesPage({
   searchParams: Promise<{ page?: string }>
 }) {
   const { page } = await searchParams
-  const current = Math.max(1, Number(page ?? '1') || 1)
+  const current = Math.max(1, Math.floor(Number(page ?? '1')) || 1)
   const { posts, total } = await listPublishedPosts(current, PER_PAGE)
   const pageCount = Math.max(1, Math.ceil(total / PER_PAGE))
 

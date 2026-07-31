@@ -1,12 +1,7 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import type { PostSummary } from '@/lib/posts'
-
-const MEDIA_BASE = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/media`
-
-export function mediaUrl(path: string): string {
-  return `${MEDIA_BASE}/${path}`
-}
+import { mediaUrl } from '@/lib/media'
 
 export function NewsCard({ post }: { post: PostSummary }) {
   const date = new Date(post.publishedAt).toLocaleDateString('fr-FR', {
