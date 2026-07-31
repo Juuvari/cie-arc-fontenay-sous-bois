@@ -30,7 +30,12 @@ export function PostEditor({ initial }: { initial?: PostFormValues }) {
     content: initial?.content ?? EMPTY_DOC,
     immediatelyRender: false,
     editorProps: {
-      attributes: { 'aria-label': 'Contenu', role: 'textbox', class: 'prose-club min-h-64 p-4 focus:outline-none' },
+      attributes: {
+        'aria-label': 'Contenu',
+        'aria-multiline': 'true',
+        role: 'textbox',
+        class: 'prose-club min-h-64 p-4 focus:outline-none',
+      },
     },
   })
 
@@ -53,18 +58,21 @@ export function PostEditor({ initial }: { initial?: PostFormValues }) {
           className="rounded-sm border border-foret/25 px-3 py-2 text-lg" />
       </label>
 
-      <label className="flex flex-col gap-1">
-        <span className="label-caps text-foret">Chapô</span>
-        <textarea name="excerpt" required rows={2} defaultValue={initial?.excerpt}
+      <div className="flex flex-col gap-1">
+        <label className="label-caps text-foret" htmlFor="excerpt">
+          Chapô
+        </label>
+        <textarea id="excerpt" name="excerpt" required rows={2} defaultValue={initial?.excerpt}
+          aria-describedby="excerpt-help"
           className="rounded-sm border border-foret/25 px-3 py-2" />
-        <span className="text-xs text-secondaire">
+        <span id="excerpt-help" className="text-xs text-secondaire">
           Résumé affiché sur les cartes et dans les résultats de recherche.
         </span>
-      </label>
+      </div>
 
       <div>
         <span className="label-caps mb-1 block text-foret">Contenu</span>
-        <div className="rounded-sm border border-foret/25 bg-white">
+        <div className="rounded-sm border border-foret/25 bg-parchemin-2">
           <EditorToolbar editor={editor} />
           <EditorContent editor={editor} />
         </div>
@@ -84,7 +92,7 @@ export function PostEditor({ initial }: { initial?: PostFormValues }) {
         </label>
       </fieldset>
 
-      {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
+      {state.error && <p role="alert" className="text-sm text-alerte">{state.error}</p>}
       {state.saved && <p role="status" className="text-sm text-foret">Article enregistré.</p>}
 
       <button type="submit" disabled={pending}

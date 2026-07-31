@@ -65,7 +65,15 @@ export async function savePost(formData: FormData) {
 
 export async function deletePost(id: string) {
   const supabase = await createServerClient()
-  await supabase.from('posts').delete().eq('id', id)
+  const { error } = await supabase.from('posts').delete().eq('id', id)
+
+  // No UI calls this yet (that lands with the article list actions in a
+  // later task), so there is nowhere to surface a French error message.
+  // A refused/failed delete must not look identical to a successful one,
+  // though: throw instead of silently redirecting as if it worked, so a
+  // failure is at least visible via the nearest error boundary rather than
+  // revalidating paths for a delete that never happened.
+  if (error) throw new Error("La suppression a échoué.")
 
   revalidatePath('/actualites')
   revalidatePath('/admin/articles')
