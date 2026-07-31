@@ -10,6 +10,9 @@
   --color-parchemin-2: #EDE7D6;
   --color-corps: #3d4249;
   --color-secondaire: #5a6159;
+  /* 5.73:1 on parchemin — used for form/alert errors, never for small
+     brass-style caps labels. */
+  --color-alerte: #B91C1C;
 
   --font-serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
   --font-sans: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
