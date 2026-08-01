@@ -34,6 +34,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      contact_rate_limit: {
+        Row: {
+          created_at: string
+          hashed_ip: string
+          id: string
+        }
+        Insert: {
+          created_at?: string
+          hashed_ip: string
+          id?: string
+        }
+        Update: {
+          created_at?: string
+          hashed_ip?: string
+          id?: string
+        }
+        Relationships: []
+      }
       gallery_albums: {
         Row: {
           cover_image_id: string | null
