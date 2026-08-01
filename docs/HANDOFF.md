@@ -1,0 +1,160 @@
+# Handoff — Compagnie d'Arc de Fontenay-sous-Bois
+
+Everything below needs a human. It is either an action I cannot take (creating
+accounts, entering credentials, changing DNS) or a fact only the club can
+confirm.
+
+State at handoff: 47 commits on `feat/site-base`, 80 unit tests passing, lint,
+typecheck and build clean. The site has never been deployed.
+
+---
+
+## 1. Facts the club must verify before going live
+
+These are in the site now. Some are carried over from the old Wix site and some
+are marked as unconfirmed. **Nothing here was invented** — but some of it could
+not be checked against a reachable source.
+
+| What | Where | Status |
+|---|---|---|
+| Postal address, phone | `components/home/PraticalInfo.tsx`, `app/(public)/contacts/page.tsx` | Verified against the club's own `/contacts` page |
+| Histoire — founding date, named individuals, 1978 absorption | `content/pages/la-compagnie/histoire.mdx` | Verified against the live site |
+| Training venues and coaches | `content/pages/pratiquer/entrainement.mdx` | Verified against the live site |
+| **Training schedule — two rows** | `content/pages/pratiquer/entrainement.mdx` | **UNVERIFIED.** Reconstructed from an ambiguous Wix grid |
+| **Training hours** (the "Quand" block) | `components/home/PraticalInfo.tsx` | **Placeholder**, deliberately marked |
+| **Board and honorary member names** | `content/pages/la-compagnie/direction.mdx` | **UNVERIFIED** — source page returned HTTP 503 on every attempt |
+| **Inscription prices and forum dates** | `content/pages/pratiquer/inscription.mdx` | **UNVERIFIED** — same 503 |
+| **École de tir price (57 €)** | `content/pages/pratiquer/ecole-de-tir.mdx` | **UNVERIFIED** — same 503 |
+
+The two ambiguous schedule rows, specifically, are inside the Gymnase
+Joliot-Curie block:
+
+1. Which venue "Initiation adulte / perfectionnement jeune" belongs to.
+2. Whether the second François Kerlidou entry covers 18h00–19h00, the
+   18h00–20h30 "Archers confirmés" slot, or both.
+
+The page carries a visible "Horaires à confirmer" callout telling readers to
+contact the club before travelling. **Remove that callout once the club
+confirms the schedule** — not before.
+
+The board-member names matter most: they are real people, and the source page
+was unreachable throughout. Have someone at the club read that page.
+
+---
+
+## 2. Deployment
+
+I did not do any of this. It needs accounts and credentials.
+
+1. **Create the Supabase project.** Region `eu-west-3` (Paris) keeps member
+   data in the EU. Then `npx supabase link --project-ref <ref>` and
+   `npx supabase db push`.
+
+2. **Disable signup on the hosted project.** This is the important one.
+   `supabase/config.toml` binds **only the local stack** — it does not
+   configure the hosted project. In the dashboard, under Authentication →
+   Providers, disable signups while leaving email/password sign-in enabled.
+
+   Two settings that look similar are not: disabling *signup* is correct;
+   disabling the *email provider* also disables sign-in, and would leave you
+   unable to log in at all.
+
+   If you skip this, anyone holding the public API key can register. They land
+   as `member` and cannot publish — the database enforces that independently —
+   but you would be accumulating unwanted accounts.
+
+3. **Create publisher accounts** in the dashboard, one per person. The trigger
+   assigns every new account the `member` role, which cannot publish. Promote
+   each one:
+
+   ```sql
+   update public.profiles set role = 'author' where id = '<user-id>';
+   ```
+
+   Use `admin` for yourself. Give each person their own account rather than
+   sharing one — posts are signed with the author's name, and access can be
+   revoked individually.
+
+4. **Deploy to Vercel** and set, for Production and Preview:
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_RECIPIENT`,
+   `CONTACT_SENDER`, `RATE_LIMIT_SALT`, `NEXT_PUBLIC_SITE_URL`.
+
+   `RATE_LIMIT_SALT` must be a fresh random value — `openssl rand -hex 32`.
+   Not the local one. The contact form refuses to run without it, deliberately.
+
+   `CONTACT_SENDER` must be on a domain verified in Resend, or sending fails.
+
+5. **Point the new domain at Vercel.** Leave the existing domain on Wix until
+   the club has reviewed the new site in production.
+
+6. **Verify in production:** publish a post and see it appear; save a draft and
+   confirm it 404s in a private window; upload a gallery photo; submit the
+   contact form and confirm it arrives; open the site on a phone.
+
+---
+
+## 3. Things that will break silently if you change them
+
+- **Moving off Vercel breaks the contact form's rate limiter.** It keys on the
+  `x-forwarded-for` header, which Vercel sets reliably. On ordinary Node or
+  Docker hosting without a trusted proxy in front, the limiter stops working
+  with no error and no sign anything changed.
+
+- **Swapping the hero photo can break accessibility.** The hero text sits over
+  the image with a measured worst case of 4.70:1 — above the 4.5:1 minimum, but
+  not by much. A brighter photo drops it below. Re-run
+  `node scripts/hero-contrast.mjs` after any change and check the reported
+  worst case.
+
+  This matters because the club wanted photos of members rather than equipment.
+  Do swap the photo — just re-measure.
+
+- **`npm test` deletes posts.** The test suite clears the `posts` table using
+  the service-role key. There is now a guard refusing to run against anything
+  but a local database, but **never put production credentials in
+  `.env.local`.**
+
+---
+
+## 4. Known issues, deliberately not fixed
+
+None of these block launch. Listed so nobody rediscovers them from scratch.
+
+**Worth fixing soon**
+
+- `gallery.spec.ts` and `publishing.spec.ts` insert fixtures with no teardown,
+  so repeated local end-to-end runs fail on duplicates. Harmless in CI today,
+  which starts a fresh database, but it produces confusing local failures.
+- `contact_rate_limit` rows are never pruned. The table only grows.
+- `app/admin/layout.tsx` discards the error from its profile lookup. It fails
+  safe — a database blip denies access — but the person affected sees "Accès
+  réservé" and will assume their account is broken.
+- `profiles` is publicly readable including `role`, so the site can be used to
+  enumerate its own admins. Nothing public reads that column.
+- The mobile menu has no focus trap and does not return focus to its button on
+  close. The gallery lightbox does both; the menu was never brought up to match.
+
+**Accepted as-is**
+
+- 12 high-severity `npm audit` advisories, all in development-only dependencies
+  of `create-next-app`. Forcing a fix downgrades Next.js. Recheck after the
+  next Next.js release.
+- Deleting a gallery image removes the database row but leaves the file in
+  storage. Fine at the free tier's 1 GB; revisit if storage fills.
+- The local-database guard added above matches on substring rather than parsing
+  the hostname, and its error message in `tests/e2e/fixtures.ts` names the wrong
+  function. Both cosmetic; a hosted Supabase URL will not contain "localhost".
+- Two Tailwind arbitrary values survive (`text-[#111F17]`, `h-[420px]`) against
+  an otherwise-clean named-token rule.
+
+---
+
+## 5. What was deliberately left out
+
+From the original design, deferred to their own future cycles: the shared
+competition calendar, carpooling, member accounts beyond publishing, migrating
+the legacy blog posts, and competition results tables.
+
+The database already carries the `member` role those features need, and the
+homepage leaves a place for "prochains concours".
