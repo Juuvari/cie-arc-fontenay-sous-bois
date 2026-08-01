@@ -1,4 +1,3 @@
-create extension if not exists "uuid-ossp";
 
 -- Publisher accounts. Extends auth.users with a display name and a role.
 -- 'member' is not a publisher (see is_publisher() in 0002) — it is the safe
@@ -12,7 +11,7 @@ create table public.profiles (
 );
 
 create table public.posts (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   slug text not null unique,
   title text not null,
   excerpt text not null default '',
@@ -30,7 +29,7 @@ create index posts_published_idx
   on public.posts (status, published_at desc);
 
 create table public.gallery_albums (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   slug text not null unique,
   title text not null,
   description text not null default '',
@@ -40,7 +39,7 @@ create table public.gallery_albums (
 );
 
 create table public.gallery_images (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   album_id uuid not null references public.gallery_albums on delete cascade,
   storage_path text not null,
   alt_text text not null default '',
