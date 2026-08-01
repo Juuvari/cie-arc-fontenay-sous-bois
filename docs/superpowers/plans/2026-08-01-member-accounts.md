@@ -457,9 +457,16 @@ create or replace function public.assert_not_last_admin(target uuid) returns voi
 declare
   remaining integer;
 begin
+  -- Lock the approved-admin set before counting. Without this the check is
+  -- check-then-act: two admins concurrently demoting each other each see the
+  -- other still approved, both guards pass, both updates touch different rows
+  -- so neither blocks, and the club ends with zero admins.
+  perform 1 from public.profiles
+  where role = 'admin' and status = 'approved' for update;
+
   select count(*) into remaining
   from public.profiles
-  where role = 'admin' and status = 'approved' and id <> target;
+  where role = 'admin' and status = 'approved' and id is distinct from target;
 
   if remaining = 0 then
     raise exception 'Impossible : cette action laisserait la Compagnie sans administrateur.'
@@ -502,11 +509,15 @@ create or replace function public.set_member_role(target uuid, new_role text) re
 begin
   perform public.assert_admin();
 
-  if new_role not in ('member', 'author', 'admin') then
-    raise exception 'Rôle inconnu : %', new_role using errcode = 'check_violation';
+  -- `is null or` is load-bearing: NULL not in (...) evaluates to NULL, so a
+  -- bare `not in` check does not fire for NULL and execution falls through
+  -- to the UPDATE with the guard never called.
+  if new_role is null or new_role not in ('member', 'author', 'admin') then
+    raise exception 'Rôle inconnu : %', coalesce(new_role, 'NULL')
+      using errcode = 'check_violation';
   end if;
 
-  if new_role <> 'admin' then
+  if new_role is distinct from 'admin' then
     perform public.assert_not_last_admin(target);
   end if;
 
