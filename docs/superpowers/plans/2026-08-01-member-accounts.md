@@ -832,7 +832,7 @@ export async function completeProfile(formData: FormData) {
 
 Apply `destinationFor` in `app/(public)/compte/en-attente/page.tsx` and `app/(public)/inscription/complement/page.tsx` so each redirects when the user does not belong there — a completed pending user visiting `/inscription/complement` goes to the waiting page, and vice versa.
 
-In `app/admin/layout.tsx`, the existing publisher gate already denies pending and suspended users, because Task 1 made `is_publisher()` require approved status. Verify this rather than adding a second check, and say in your report how you verified it.
+`app/admin/layout.tsx` was corrected in Task 1 to call `is_publisher()` via RPC rather than computing the gate from `role` alone. Do not add a second check — verify the existing one still denies pending and suspended users, and say in your report how you verified it.
 
 - [ ] **Step 6: Run the tests and confirm they pass**
 
