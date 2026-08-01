@@ -27,11 +27,13 @@ export default function ContactsPage() {
         <div>
           <h3 className="label-caps mb-2 text-foret">Téléphone</h3>
           <p className="text-sm leading-relaxed text-secondaire">
-            {/* Deliberate placeholder: the club has not yet supplied a
-                contact phone number. Kept italic and bracketed so it reads
-                unmistakably as "to confirm," never as a real number, as
-                established in components/home/PraticalInfo.tsx. */}
-            <span className="italic">[Téléphone à confirmer avec le club.]</span>
+            <a
+              href="tel:+33658416261"
+              className="text-foret underline decoration-laiton underline-offset-2 hover:text-sauge"
+            >
+              06 58 41 62 61
+            </a>{' '}
+            (mobile)
           </p>
 
           <h3 className="label-caps mb-2 mt-4 text-foret">Lieu d&apos;entraînement</h3>

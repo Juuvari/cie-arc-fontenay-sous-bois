@@ -36,7 +36,7 @@ export async function submitContact(formData: FormData) {
   if (!ok) {
     return {
       error:
-        "L'envoi a échoué. Écrivez-nous directement à contact@ciedarcfontenaysbois.fr.",
+        "L'envoi a échoué. Appelez-nous directement au 06 58 41 62 61.",
     }
   }
 

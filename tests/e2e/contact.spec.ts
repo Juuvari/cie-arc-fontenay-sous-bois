@@ -6,7 +6,7 @@ test('the contact form rejects an empty submission', async ({ page }) => {
   await expect(page.getByLabel('Nom')).toBeFocused()
 })
 
-test('a delivery failure tells the sender and offers the club address', async ({ page }) => {
+test('a delivery failure tells the sender and offers the club phone number', async ({ page }) => {
   // RESEND_API_KEY is deliberately unset in CI, so sendContactMessage
   // returns { ok: false } and the fallback path is what runs. This asserts
   // the exact spec §9 requirement: report the failure, surface the address.
@@ -26,7 +26,7 @@ test('a delivery failure tells the sender and offers the club address', async ({
   const alert = page.locator('form').getByRole('alert')
   await expect(alert).toBeVisible()
   await expect(alert).toContainText(/échoué/i)
-  await expect(alert).toContainText('contact@ciedarcfontenaysbois.fr')
+  await expect(alert).toContainText('06 58 41 62 61')
 })
 
 test('the club postal address is visible without submitting anything', async ({ page }) => {
