@@ -8,7 +8,7 @@ export function AdminNav({ displayName }: { displayName: string }) {
         <span className="label-caps mr-auto text-foret">Administration</span>
         <Link href="/admin/articles" className="label-caps text-foret">Articles</Link>
         <Link href="/admin/galerie" className="label-caps text-foret">Galerie</Link>
-        <Link href="/admin/compte" className="label-caps text-foret">{displayName}</Link>
+        <span className="label-caps text-foret">{displayName}</span>
         <Link href="/" className="label-caps text-secondaire">Voir le site</Link>
         <form action={signOut}>
           <button type="submit" className="label-caps text-secondaire hover:text-foret">

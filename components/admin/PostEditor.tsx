@@ -12,7 +12,6 @@ export type PostFormValues = {
   id?: string
   title: string
   excerpt: string
-  slug: string
   content: TipTapDoc
   status: 'draft' | 'published'
   coverImagePath?: string | null

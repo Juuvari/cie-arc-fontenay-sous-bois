@@ -15,7 +15,7 @@ export default async function EditPostPage({
 
   const { data: post } = await supabase
     .from('posts')
-    .select('id, slug, title, excerpt, content, status, cover_image_path')
+    .select('id, title, excerpt, content, status, cover_image_path')
     .eq('id', id)
     .maybeSingle()
 
@@ -27,7 +27,6 @@ export default async function EditPostPage({
       <PostEditor
         initial={{
           id: post.id,
-          slug: post.slug,
           title: post.title,
           excerpt: post.excerpt,
           content: post.content as unknown as TipTapDoc,
