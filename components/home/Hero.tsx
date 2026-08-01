@@ -15,9 +15,13 @@ export function Hero() {
           against the actual public/hero.jpg pixels, the eyebrow and body
           text can fall as low as ~3.98:1 at /30 on narrow-desktop widths
           (~600-700px, where px-8 still applies but the text column isn't
-          yet narrow enough to wrap short of the low-opacity zone). At /50
-          the same worst-case sampling clears 4.8:1+ at every width from
-          375 to 1920. See task-11-report.md for the full sampling. */}
+          yet narrow enough to wrap short of the low-opacity zone). At /50,
+          `node scripts/hero-contrast.mjs` measures a worst case of 4.70:1
+          (eyebrow text, ~414px viewport) across 320-1920px — it clears the
+          4.5:1 AA floor, but the margin is thin, not "well above it." That
+          script samples the real photo and the real gradient math; re-run
+          it after changing hero copy, layout, or public/hero.jpg. See
+          task-11-report.md for the full run output. */}
       <div className="absolute inset-0 bg-gradient-to-r from-nuit/95 via-nuit/80 to-nuit/50" />
 
       <div className="absolute inset-0 flex max-w-2xl flex-col justify-center px-8 md:px-14">

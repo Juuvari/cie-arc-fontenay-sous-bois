@@ -29,7 +29,10 @@ export default async function Home() {
                 <NewsCard key={post.id} post={post} />
               ))}
             </div>
-            <Link href="/actualites" className="label-caps mt-6 inline-block text-foret">
+            <Link
+              href="/actualites"
+              className="label-caps mt-6 inline-block text-foret transition-colors hover:text-sauge"
+            >
               Toutes les actualités →
             </Link>
           </>

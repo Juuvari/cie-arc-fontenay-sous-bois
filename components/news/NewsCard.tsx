@@ -11,7 +11,7 @@ export function NewsCard({ post }: { post: PostSummary }) {
   })
 
   return (
-    <article className="overflow-hidden rounded-sm border border-foret/10 bg-white">
+    <article className="overflow-hidden rounded-sm border border-foret/10 bg-parchemin-2">
       {post.coverImagePath && (
         <Image
           src={mediaUrl(post.coverImagePath)}

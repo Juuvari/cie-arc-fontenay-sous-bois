@@ -12,6 +12,11 @@ const VARIANTS: Record<Variant, string> = {
     'border border-laiton text-laiton-clair hover:bg-laiton hover:text-[#111F17]',
   solid:
     'border border-foret bg-foret text-parchemin hover:bg-nuit hover:border-nuit',
+  // Parchemin-ground only, like `solid` — text-secondaire and its
+  // hover:text-foret are both tuned for a light background. On a dark
+  // ground (e.g. an image overlay) this measures ~1.9:1, far under AA.
+  // Task 11's Hero used a dedicated dark-ground link instead of reaching
+  // for this variant there; see components/home/Hero.tsx.
   ghost:
     'border border-transparent text-secondaire hover:text-foret',
 }
