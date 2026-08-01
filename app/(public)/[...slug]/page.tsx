@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { MDXRemote } from 'next-mdx-remote/rsc'
 import { getContentPage, listContentPages } from '@/lib/content'
+import { SectionSubNav } from '@/components/layout/SectionSubNav'
 
 export async function generateStaticParams() {
   const pages = await listContentPages()
@@ -35,9 +36,12 @@ export default async function ContentPageRoute({
   if (!page) notFound()
 
   return (
-    <article className="prose-club">
-      <h1 className="mb-8 text-4xl">{page.frontmatter.title}</h1>
-      <MDXRemote source={page.body} />
-    </article>
+    <>
+      <SectionSubNav slug={slug} />
+      <article className="prose-club">
+        <h1 className="mb-8 text-4xl">{page.frontmatter.title}</h1>
+        <MDXRemote source={page.body} />
+      </article>
+    </>
   )
 }
