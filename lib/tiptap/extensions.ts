@@ -1,5 +1,6 @@
 import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
+import Image from '@tiptap/extension-image'
 
 /**
  * The editor's node vocabulary. Every type here must have a matching case
@@ -27,4 +28,33 @@ export const editorExtensions = [
     link: false,
   }),
   Link.configure({ openOnClick: false, protocols: ['http', 'https'] }),
+  // The stock Image extension only persists src/alt/title. width and height
+  // are added as real attributes (not left to inference) so next/image can
+  // reserve layout space at render time — see lib/tiptap/render.tsx's
+  // `image` case, which also refuses to render a node missing either.
+  Image.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        width: {
+          default: null,
+          parseHTML: (element) => {
+            const value = element.getAttribute('width')
+            return value ? Number(value) : null
+          },
+          renderHTML: (attributes) =>
+            attributes.width ? { width: attributes.width } : {},
+        },
+        height: {
+          default: null,
+          parseHTML: (element) => {
+            const value = element.getAttribute('height')
+            return value ? Number(value) : null
+          },
+          renderHTML: (attributes) =>
+            attributes.height ? { height: attributes.height } : {},
+        },
+      }
+    },
+  }),
 ]

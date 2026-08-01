@@ -129,4 +129,78 @@ describe('renderTipTap', () => {
   it('renders an empty document as nothing', () => {
     expect(render({ type: 'doc' })).toBe('')
   })
+
+  it('renders a valid image node with its alt, width and height', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: {
+            src: 'posts/abcd1234.webp',
+            alt: 'Archer visant la cible',
+            width: 800,
+            height: 600,
+          },
+        },
+      ],
+    })
+    expect(html).toContain('alt="Archer visant la cible"')
+    expect(html).toContain('width="800"')
+    expect(html).toContain('height="600"')
+  })
+
+  it('renders nothing for an image node whose path is an absolute URL', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: {
+            src: 'https://evil.example.com/posts/abcd1234.webp',
+            alt: 'Archer visant la cible',
+            width: 800,
+            height: 600,
+          },
+        },
+      ],
+    })
+    expect(html).toBe('')
+  })
+
+  it('renders nothing for an image node whose path contains a .. traversal', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: {
+            src: 'posts/../../etc/passwd',
+            alt: 'Archer visant la cible',
+            width: 800,
+            height: 600,
+          },
+        },
+      ],
+    })
+    expect(html).toBe('')
+  })
+
+  it('renders nothing for an image node whose path is protocol-relative', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: {
+            src: '//evil.example.com/posts/abcd1234.webp',
+            alt: 'Archer visant la cible',
+            width: 800,
+            height: 600,
+          },
+        },
+      ],
+    })
+    expect(html).toBe('')
+  })
 })

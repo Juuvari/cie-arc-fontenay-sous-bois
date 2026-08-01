@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import Image from 'next/image'
+import { mediaUrl } from '@/lib/media'
 
 export type TipTapMark = {
   type: string
@@ -40,6 +42,23 @@ function applyMarks(text: string, marks: TipTapMark[] | undefined, key: number):
   }, text)
 }
 
+// The image node stores a storage path (e.g. "posts/<uuid>.webp"), never a
+// full URL — see lib/media.ts and the extensions.ts comment for why. This is
+// also the renderer's security boundary for that node type: only a plain
+// relative path inside the media bucket is accepted. Rejected outright:
+//   - a leading "/" (also catches protocol-relative "//host/…")
+//   - any "scheme:" prefix (http:, javascript:, data:, …)
+//   - a ".." path segment (traversal out of the bucket)
+// Anything that fails renders nothing, the same as an unknown node type,
+// rather than emitting a broken or attacker-controlled <img>.
+function isValidMediaPath(path: string): boolean {
+  if (!path) return false
+  if (path.startsWith('/')) return false
+  if (path.includes(':')) return false
+  if (path.split('/').includes('..')) return false
+  return true
+}
+
 function renderNode(node: TipTapNode, key: number): ReactNode {
   const children = node.content?.map((child, index) => renderNode(child, index))
 
@@ -63,6 +82,26 @@ function renderNode(node: TipTapNode, key: number): ReactNode {
       return <blockquote key={key}>{children}</blockquote>
     case 'hardBreak':
       return <br key={key} />
+    case 'image': {
+      const src = String(node.attrs?.src ?? '')
+      if (!isValidMediaPath(src)) return null
+
+      const alt = String(node.attrs?.alt ?? '')
+      const width = Number(node.attrs?.width ?? 0)
+      const height = Number(node.attrs?.height ?? 0)
+      if (!width || !height) return null
+
+      return (
+        <Image
+          key={key}
+          src={mediaUrl(src)}
+          alt={alt}
+          width={width}
+          height={height}
+          className="w-full rounded-sm object-cover"
+        />
+      )
+    }
     default:
       // Unknown node types render as nothing. Adding a node type to the
       // editor requires adding it here deliberately.
