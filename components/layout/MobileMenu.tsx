@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { NAV_ITEMS } from '@/lib/nav'
+import { usePathname } from 'next/navigation'
+import { NAV_ITEMS, isActive } from '@/lib/nav'
 
 export function MobileMenu() {
   const [open, setOpen] = useState(false)
+  const pathname = usePathname()
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -34,17 +36,23 @@ export function MobileMenu() {
           className="absolute inset-x-0 top-full z-20 border-t border-foret/15 bg-parchemin px-6 py-4"
         >
           <ul className="flex flex-col gap-4">
-            {NAV_ITEMS.map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={() => setOpen(false)}
-                  className="label-caps text-foret"
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
+            {NAV_ITEMS.map((item) => {
+              const active = isActive(pathname, item.href)
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    onClick={() => setOpen(false)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`label-caps border-b pb-0.5 text-foret ${
+                      active ? 'border-laiton' : 'border-transparent'
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              )
+            })}
           </ul>
         </nav>
       )}
