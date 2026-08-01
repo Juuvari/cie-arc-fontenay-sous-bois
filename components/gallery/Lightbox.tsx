@@ -105,6 +105,9 @@ export function Lightbox({ images }: { images: AlbumImage[] }) {
 
   return (
     <>
+      {images.length === 0 ? (
+        <p className="text-secondaire">Aucune photo dans cet album pour le moment.</p>
+      ) : (
       <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {images.map((image, i) => (
           <li key={image.id}>
@@ -128,6 +131,7 @@ export function Lightbox({ images }: { images: AlbumImage[] }) {
           </li>
         ))}
       </ul>
+      )}
 
       {current &&
         index !== null &&

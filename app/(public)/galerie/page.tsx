@@ -7,13 +7,17 @@ import { mediaUrl } from '@/lib/media'
 export const metadata = { title: 'Galerie photos' }
 
 export default async function GaleriePage() {
-  const albums = await listAlbums()
+  const { albums, unavailable } = await listAlbums()
 
   return (
     <>
-      <SectionHeading kicker="En images" title="Galerie photos" />
+      <SectionHeading kicker="En images" title="Galerie photos" level={1} />
 
-      {albums.length === 0 ? (
+      {unavailable ? (
+        <p className="text-secondaire">
+          La galerie est temporairement indisponible.
+        </p>
+      ) : albums.length === 0 ? (
         <p className="text-secondaire">Aucun album pour le moment.</p>
       ) : (
         <ul className="grid gap-6 md:grid-cols-3">

@@ -10,7 +10,7 @@ export const metadata = {
 export default function ContactsPage() {
   return (
     <>
-      <SectionHeading kicker="Nous écrire" title="Contact" />
+      <SectionHeading kicker="Nous écrire" title="Contact" level={1} />
 
       <div className="mb-10 grid gap-8 md:grid-cols-2">
         <div>

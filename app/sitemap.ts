@@ -6,11 +6,14 @@ import { listAlbums } from '@/lib/albums'
 const BASE = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.ciedarcfontenaysbois.fr'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [pages, { posts }, albums] = await Promise.all([
-    listContentPages(),
-    listPublishedPosts(1, 1000),
-    listAlbums(),
-  ])
+  const [pages, { posts, unavailable: postsUnavailable }, { albums, unavailable: albumsUnavailable }] =
+    await Promise.all([listContentPages(), listPublishedPosts(1, 1000), listAlbums()])
+
+  // A blip must not publish a sitemap asserting the club has zero articles
+  // or albums — that would get indexed. Throw so the crawler gets a 500 and
+  // retries later, instead of a sitemap that silently omits every page.
+  if (postsUnavailable) throw new Error('sitemap: listPublishedPosts unavailable')
+  if (albumsUnavailable) throw new Error('sitemap: listAlbums unavailable')
 
   return [
     { url: BASE, priority: 1 },

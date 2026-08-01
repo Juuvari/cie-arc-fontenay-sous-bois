@@ -19,7 +19,7 @@ export default async function ActualitesPage({
 
   return (
     <>
-      <SectionHeading kicker="Vie de la compagnie" title="Actualités" />
+      <SectionHeading kicker="Vie de la compagnie" title="Actualités" level={1} />
 
       {unavailable ? (
         <p className="text-secondaire">
