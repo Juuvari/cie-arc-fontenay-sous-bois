@@ -203,4 +203,58 @@ describe('renderTipTap', () => {
     })
     expect(html).toBe('')
   })
+
+  it('renders nothing for an image node whose path percent-encodes a .. traversal', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: {
+            src: 'posts/%2e%2e/x.webp',
+            alt: 'Archer visant la cible',
+            width: 800,
+            height: 600,
+          },
+        },
+      ],
+    })
+    expect(html).toBe('')
+  })
+
+  it('renders nothing for an image node whose path uses backslashes to traverse', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: {
+            src: 'posts\\..\\..\\secret.webp',
+            alt: 'Archer visant la cible',
+            width: 800,
+            height: 600,
+          },
+        },
+      ],
+    })
+    expect(html).toBe('')
+  })
+
+  it('renders a gallery-style nested path (bucket prefix with an extra id segment)', () => {
+    const html = render({
+      type: 'doc',
+      content: [
+        {
+          type: 'image',
+          attrs: {
+            src: 'gallery/1b6f5b3e-2222-4a11-9a1a-abcdefabcdef/x.webp',
+            alt: 'Photo de galerie',
+            width: 800,
+            height: 600,
+          },
+        },
+      ],
+    })
+    expect(html).toContain('alt="Photo de galerie"')
+  })
 })

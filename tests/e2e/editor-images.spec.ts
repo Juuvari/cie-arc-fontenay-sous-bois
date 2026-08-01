@@ -87,4 +87,59 @@ test('alt text entered at insert survives a reload', async ({ page }) => {
     '[role="textbox"][aria-label="Contenu"] img[alt="Cible touchée en plein centre."]',
   )
   await expect(editorImage).toBeVisible()
+
+  // Width and height are stored on the node alongside src/alt (see
+  // lib/tiptap/extensions.ts) so next/image can reserve layout space at
+  // render time. Assert they round-trip through getJSON() -> save -> reload
+  // rather than inferring persistence from the alt-text check alone.
+  const width = await editorImage.getAttribute('width')
+  const height = await editorImage.getAttribute('height')
+  expect(Number(width)).toBeGreaterThan(0)
+  expect(Number(height)).toBeGreaterThan(0)
+})
+
+test('the in-editor preview renders the inserted image, decoded, through mediaUrl', async ({
+  page,
+}) => {
+  await page.getByRole('link', { name: 'Nouvel article' }).click()
+
+  await page.getByLabel('Titre').fill('Article avec aperçu éditeur')
+  await page.getByLabel('Chapô').fill('Vérification de la prévisualisation.')
+  await page.getByRole('textbox', { name: 'Contenu' }).click()
+  await page.keyboard.type('Texte de contexte. ')
+
+  await insertImage(page, 'Photo insérée dans l’éditeur.')
+
+  // The editor stores a bucket-relative path (see lib/tiptap/extensions.ts),
+  // never a URL. Its DOM `src` must be resolved through mediaUrl() for the
+  // in-editor preview to load at all — rendering the raw stored path
+  // straight into <img src> would resolve relative to the current admin
+  // page and 404 the instant a photo is inserted, with no error shown to
+  // the author.
+  const editorImage = page.locator(
+    '[role="textbox"][aria-label="Contenu"] img[alt="Photo insérée dans l’éditeur."]',
+  )
+  await expect(editorImage).toBeVisible()
+
+  await expect
+    .poll(() => editorImage.evaluate((node) => (node as HTMLImageElement).naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0)
+})
+
+test('Escape closes the image panel and returns focus to the toggle button', async ({ page }) => {
+  await page.getByRole('link', { name: 'Nouvel article' }).click()
+
+  const toggle = page.getByRole('button', { name: 'Image', exact: true })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+  // Opening the panel moves focus into its first field (the upload input)
+  // rather than leaving it on the toggle button.
+  await expect(page.getByLabel('Photo à insérer')).toBeFocused()
+
+  await page.keyboard.press('Escape')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(toggle).toBeFocused()
 })
