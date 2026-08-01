@@ -93,4 +93,57 @@ describe('a signed-in member (not a publisher) is refused', () => {
       .insert({ slug: 'intrus-membre', title: 'Intrus membre' })
     expect(error).not.toBeNull()
   })
+
+  // The column-scoped grant at 0002_rls_policies.sql:31 — `grant update
+  // (display_name) on public.profiles to authenticated` — is the only thing
+  // stopping any signed-in account from rewriting its own `role` to
+  // 'admin'. RLS's row policy alone would happily let a user update their
+  // own profiles row; it is the missing column privilege on `role` that
+  // Postgres enforces independently. A future
+  // `grant update on public.profiles to authenticated` would silently
+  // remove this protection with CI green unless this is covered.
+  it('cannot self-promote via profiles.role', async () => {
+    const { client, userId } = await createMemberClient()
+    memberId = userId
+
+    const { error } = await client
+      .from('profiles')
+      .update({ role: 'admin' })
+      .eq('id', userId)
+    expect(error).not.toBeNull()
+  })
+
+  it('cannot insert a gallery album', async () => {
+    const { client, userId } = await createMemberClient()
+    memberId = userId
+
+    const { error } = await client
+      .from('gallery_albums')
+      .insert({ slug: 'intrus-membre-album', title: 'Intrus membre' })
+    expect(error).not.toBeNull()
+  })
+
+  it('cannot insert a gallery image', async () => {
+    const { client, userId } = await createMemberClient()
+    memberId = userId
+
+    const { error } = await client
+      .from('gallery_images')
+      .insert({
+        album_id: '00000000-0000-0000-0000-000000000000',
+        storage_path: 'intrus/membre.jpg',
+        width: 1,
+        height: 1,
+      })
+    expect(error).not.toBeNull()
+  })
+})
+
+describe('anonymous storage upload is refused', () => {
+  it('cannot upload to the media bucket', async () => {
+    const { error } = await anonClient()
+      .storage.from('media')
+      .upload(`intrus-anon-${crypto.randomUUID()}.txt`, new Blob(['intrus']))
+    expect(error).not.toBeNull()
+  })
 })
