@@ -55,19 +55,23 @@ describe('anonymous column access to profiles', () => {
     expect(Array.isArray(data)).toBe(true)
   })
 
+  // Asserting the specific '42501' (insufficient_privilege) code, not just
+  // that *an* error occurred: a misspelled or renamed column returns '42703'
+  // (column does not exist) and would pass this test identically, silently
+  // stopping it from catching a dropped or renamed role/status column.
   it('cannot read role', async () => {
     const { error } = await anonClient().from('profiles').select('role')
-    expect(error).not.toBeNull()
+    expect(error?.code).toBe('42501')
   })
 
   it('cannot read status', async () => {
     const { error } = await anonClient().from('profiles').select('status')
-    expect(error).not.toBeNull()
+    expect(error?.code).toBe('42501')
   })
 
   it('cannot read signup_message', async () => {
     const { error } = await anonClient().from('profiles').select('signup_message')
-    expect(error).not.toBeNull()
+    expect(error?.code).toBe('42501')
   })
 })
 
@@ -81,6 +85,17 @@ describe('a suspended author', () => {
   it('cannot insert a gallery album', async () => {
     const client = await signInAs('rls-susp@example.test')
     const { error } = await client.from('gallery_albums').insert({ slug: 'x', title: 'X' })
+    expect(error).not.toBeNull()
+  })
+
+  // The migration's comment names posts, gallery and storage as the three
+  // surfaces suspension must close (is_publisher() gates all three storage
+  // policies too) — this backs that claim for the third surface.
+  it('cannot upload to the media bucket', async () => {
+    const client = await signInAs('rls-susp@example.test')
+    const { error } = await client.storage
+      .from('media')
+      .upload(`intrus-susp-${crypto.randomUUID()}.txt`, new Blob(['intrus']))
     expect(error).not.toBeNull()
   })
 })

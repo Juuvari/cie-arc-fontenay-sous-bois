@@ -51,6 +51,33 @@ export async function createPublisher(
   return data.user.id
 }
 
+/**
+ * An author whose access has been revoked. Used to prove the admin gate
+ * itself enforces suspension (via is_publisher()), not just RLS writes
+ * underneath it — see tests/e2e/auth.spec.ts.
+ */
+export async function createSuspendedAuthor(
+  email: string,
+  password: string,
+): Promise<string> {
+  assertLocalSupabase()
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { display_name: 'Suspendu' },
+  })
+  if (error) throw error
+
+  const { error: roleError } = await admin
+    .from('profiles')
+    .update({ role: 'author', status: 'suspended' })
+    .eq('id', data.user.id)
+  if (roleError) throw roleError
+
+  return data.user.id
+}
+
 export async function deletePublisher(id: string): Promise<void> {
   assertLocalSupabase()
   await admin.auth.admin.deleteUser(id)

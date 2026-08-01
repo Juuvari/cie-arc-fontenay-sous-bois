@@ -1,17 +1,23 @@
 import { test, expect } from '@playwright/test'
-import { createPublisher, deletePublisher } from './fixtures'
+import { createPublisher, createSuspendedAuthor, deletePublisher } from './fixtures'
 
 const EMAIL = 'archer-test@example.com'
 const PASSWORD = 'motdepasse-de-test-42'
 
+const SUSPENDED_EMAIL = 'archer-suspendu@example.com'
+const SUSPENDED_PASSWORD = 'motdepasse-de-test-42'
+
 let userId: string
+let suspendedUserId: string
 
 test.beforeAll(async () => {
   userId = await createPublisher(EMAIL, PASSWORD)
+  suspendedUserId = await createSuspendedAuthor(SUSPENDED_EMAIL, SUSPENDED_PASSWORD)
 })
 
 test.afterAll(async () => {
   await deletePublisher(userId)
+  await deletePublisher(suspendedUserId)
 })
 
 test('the admin is unreachable when logged out', async ({ page }) => {
@@ -33,6 +39,21 @@ test('a publisher can sign in and reach the admin', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/admin\/articles/)
   await expect(page.getByRole('heading', { name: 'Articles' })).toBeVisible()
+})
+
+test('a suspended author cannot reach the admin', async ({ page }) => {
+  await page.goto('/admin/login')
+  await page.getByLabel('Adresse e-mail').fill(SUSPENDED_EMAIL)
+  await page.getByLabel('Mot de passe').fill(SUSPENDED_PASSWORD)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+
+  await expect(page).toHaveURL(/\/admin\/articles/)
+  await expect(page.getByRole('heading', { name: 'Accès réservé' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Articles' })).not.toBeVisible()
+
+  // Direct navigation must also be gated, not just the post-login redirect.
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: 'Accès réservé' })).toBeVisible()
 })
 
 test('wrong credentials show an error and do not sign in', async ({ page }) => {
