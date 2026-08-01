@@ -1,5 +1,18 @@
 import { createClient } from '@supabase/supabase-js'
 
+/**
+ * Refuses to run against anything but a local Supabase instance. This file
+ * creates and deletes real auth users with the service role key — if
+ * production credentials ever end up in .env.local, that must not run
+ * against a real user base.
+ */
+export function assertLocalSupabase() {
+  const target = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
+  if (!/127\.0\.0\.1|localhost/.test(target)) {
+    throw new Error(`seedPosts() refuses to run against a non-local Supabase: ${target}`)
+  }
+}
+
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -10,6 +23,7 @@ export async function createPublisher(
   email: string,
   password: string,
 ): Promise<string> {
+  assertLocalSupabase()
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password,
@@ -33,5 +47,6 @@ export async function createPublisher(
 }
 
 export async function deletePublisher(id: string): Promise<void> {
+  assertLocalSupabase()
   await admin.auth.admin.deleteUser(id)
 }

@@ -28,6 +28,7 @@ export async function createMemberClient(): Promise<{
   client: SupabaseClient
   userId: string
 }> {
+  assertLocalSupabase()
   const admin = serviceClient()
   const email = `membre-${crypto.randomUUID()}@example.test`
   const password = 'mot-de-passe-de-test-1234'
@@ -54,10 +55,26 @@ export async function createMemberClient(): Promise<{
 
 /** Cascades to the profiles row via the FK's on delete cascade. */
 export async function deleteUser(userId: string) {
+  assertLocalSupabase()
   await serviceClient().auth.admin.deleteUser(userId)
 }
 
+/**
+ * Refuses to run against anything but a local Supabase instance. Guards
+ * every path in this file that uses the service role to delete data or
+ * create/delete auth users — if production credentials ever end up in
+ * .env.local, this stops a test run from wiping real data instead of
+ * silently trusting whatever URL is configured.
+ */
+export function assertLocalSupabase() {
+  const target = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
+  if (!/127\.0\.0\.1|localhost/.test(target)) {
+    throw new Error(`seedPosts() refuses to run against a non-local Supabase: ${target}`)
+  }
+}
+
 export async function seedPosts() {
+  assertLocalSupabase()
   const admin = serviceClient()
 
   await admin.from('posts').delete().neq('id', '00000000-0000-0000-0000-000000000000')
