@@ -31,7 +31,10 @@ test('publishing a post makes it visible on the public site', async ({ page }) =
   await page.getByLabel('Publié').check()
   await page.getByRole('button', { name: 'Enregistrer' }).click()
 
-  await expect(page.getByRole('status')).toContainText(/enregistré/i)
+  // Creating a new post redirects to its edit page (mirrors saveAlbum),
+  // rather than leaving the publisher on /nouveau where clicking Save
+  // again would create a duplicate.
+  await expect(page).toHaveURL(/\/admin\/articles\/[0-9a-f-]+/)
 
   await page.goto('/actualites')
   await expect(page.getByRole('heading', { name: 'Concours de printemps' })).toBeVisible()
@@ -46,7 +49,7 @@ test('a draft is not reachable by an anonymous visitor', async ({ page, context 
   await page.getByLabel('Chapô').fill('Pas encore prêt.')
   await page.getByRole('textbox', { name: 'Contenu' }).fill('Texte en cours.')
   await page.getByRole('button', { name: 'Enregistrer' }).click()
-  await expect(page.getByRole('status')).toContainText(/enregistré/i)
+  await expect(page).toHaveURL(/\/admin\/articles\/[0-9a-f-]+/)
 
   await context.clearCookies()
 

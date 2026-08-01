@@ -38,11 +38,9 @@ test('an uploaded cover image appears on the public post', async ({ page }) => {
   await page.getByLabel('Publié').check()
   await page.getByRole('button', { name: 'Enregistrer' }).click()
 
-  // Scoped to the last status region: the uploader's own "N images
-  // envoyées" status paragraph stays mounted after a successful upload, so
-  // a bare getByRole('status') is ambiguous once the save confirmation
-  // (a second role="status" paragraph, rendered after it) also appears.
-  await expect(page.getByRole('status').last()).toContainText(/enregistré/i)
+  // Creating a new post redirects to its edit page (mirrors saveAlbum),
+  // rather than leaving the publisher on /nouveau.
+  await expect(page).toHaveURL(/\/admin\/articles\/[0-9a-f-]+/)
 
   await page.goto('/actualites/sortie-au-bouquet')
   const image = page.locator('article img').first()

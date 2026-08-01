@@ -30,6 +30,27 @@ export async function savePost(formData: FormData) {
   }
 
   if (id) {
+    // published_at must only move on the draft→published transition. Editing
+    // a typo in an already-published post (published→published) must not
+    // rewrite its date and jump it to the top of /actualites, the homepage
+    // news block, and the sitemap — the record of when it actually went live
+    // is preserved. Returning to draft clears it, since a draft has no
+    // publication date.
+    const { data: current } = await supabase
+      .from('posts')
+      .select('status, published_at')
+      .eq('id', id)
+      .maybeSingle()
+
+    let publishedAt: string | null
+    if (status !== 'published') {
+      publishedAt = null
+    } else if (current?.status === 'published' && current.published_at) {
+      publishedAt = current.published_at
+    } else {
+      publishedAt = new Date().toISOString()
+    }
+
     const { error } = await supabase
       .from('posts')
       .update({
@@ -38,16 +59,24 @@ export async function savePost(formData: FormData) {
         content: content as Json,
         status,
         cover_image_path: coverImagePath,
-        published_at: status === 'published' ? new Date().toISOString() : null,
+        published_at: publishedAt,
       })
       .eq('id', id)
 
     if (error) return { error: "L'enregistrement a échoué." }
-  } else {
-    const { data: existing } = await supabase.from('posts').select('slug')
-    const slug = uniqueSlug(title, (existing ?? []).map((row) => row.slug))
 
-    const { error } = await supabase.from('posts').insert({
+    revalidatePath('/actualites')
+    revalidatePath('/admin/articles')
+    revalidatePath('/')
+    return
+  }
+
+  const { data: existing } = await supabase.from('posts').select('slug')
+  const slug = uniqueSlug(title, (existing ?? []).map((row) => row.slug))
+
+  const { data: inserted, error } = await supabase
+    .from('posts')
+    .insert({
       slug,
       title,
       excerpt,
@@ -57,28 +86,13 @@ export async function savePost(formData: FormData) {
       author_id: user.id,
       published_at: status === 'published' ? new Date().toISOString() : null,
     })
+    .select('id')
+    .single()
 
-    if (error) return { error: "L'enregistrement a échoué." }
-  }
+  if (error || !inserted) return { error: "L'enregistrement a échoué." }
 
   revalidatePath('/actualites')
   revalidatePath('/admin/articles')
   revalidatePath('/')
-}
-
-export async function deletePost(id: string) {
-  const supabase = await createServerClient()
-  const { error } = await supabase.from('posts').delete().eq('id', id)
-
-  // No UI calls this yet (that lands with the article list actions in a
-  // later task), so there is nowhere to surface a French error message.
-  // A refused/failed delete must not look identical to a successful one,
-  // though: throw instead of silently redirecting as if it worked, so a
-  // failure is at least visible via the nearest error boundary rather than
-  // revalidating paths for a delete that never happened.
-  if (error) throw new Error("La suppression a échoué.")
-
-  revalidatePath('/actualites')
-  revalidatePath('/admin/articles')
-  redirect('/admin/articles')
+  redirect(`/admin/articles/${inserted.id}`)
 }
