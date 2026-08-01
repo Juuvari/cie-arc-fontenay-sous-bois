@@ -18,6 +18,25 @@ test.afterAll(async () => {
   await deletePublisher(userId)
 })
 
+async function loginAsPublisher(page: import('@playwright/test').Page) {
+  await page.goto('/admin/login')
+  await page.getByLabel('Adresse e-mail').fill(EMAIL)
+  await page.getByLabel('Mot de passe').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await expect(page).toHaveURL(/\/admin\/articles/)
+}
+
+// Creates an album and lands on its edit page (saveAlbum redirects there),
+// which is a prerequisite for the MediaUploader to be present at all.
+async function createAlbum(page: import('@playwright/test').Page, title: string) {
+  await page.goto('/admin/galerie')
+  await page.getByRole('link', { name: 'Nouvel album' }).click()
+  await page.getByLabel('Titre').fill(title)
+  await page.getByLabel('Description').fill('Description de test.')
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page).toHaveURL(/\/admin\/galerie\/[0-9a-f-]+/)
+}
+
 test('an album created in the admin appears in the public gallery', async ({ page }) => {
   await page.goto('/admin/login')
   await page.getByLabel('Adresse e-mail').fill(EMAIL)
@@ -47,4 +66,47 @@ test('an album created in the admin appears in the public gallery', async ({ pag
 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+// Regression coverage for a bug where addImages never returned the real
+// database ids of freshly uploaded rows: the admin UI stood the photo up
+// with a client-invented placeholder id, so a follow-up alt-text edit (or
+// delete, in the next test) silently matched no row until the page was
+// reloaded and picked up the real id from the server.
+test('alt text on a freshly uploaded photo persists after reload', async ({ page }) => {
+  await loginAsPublisher(page)
+  await createAlbum(page, 'Album texte alternatif 2026')
+
+  await page.getByLabel(/photos de l'album/i).setInputFiles(PHOTO)
+  await expect(page.getByRole('status')).toContainText(/1 image envoyée/i, {
+    timeout: 30_000,
+  })
+
+  await page.getByLabel('Texte alternatif').fill('Tir groupé au bouquet.')
+  await page.getByLabel('Texte alternatif').blur()
+  // The save fires from onBlur with nothing else on the page changing
+  // visibly; wait for that request to finish before reloading, or the
+  // reload can race ahead of it and pass for the wrong reason.
+  await page.waitForLoadState('networkidle')
+
+  await page.reload()
+  await expect(page.getByLabel('Texte alternatif')).toHaveValue('Tir groupé au bouquet.')
+})
+
+test('deleting a freshly uploaded photo removes it permanently', async ({ page }) => {
+  await loginAsPublisher(page)
+  await createAlbum(page, 'Album suppression 2026')
+
+  await page.getByLabel(/photos de l'album/i).setInputFiles(PHOTO)
+  await expect(page.getByRole('status')).toContainText(/1 image envoyée/i, {
+    timeout: 30_000,
+  })
+
+  await page.getByRole('button', { name: 'Supprimer' }).click()
+  await page.waitForLoadState('networkidle')
+
+  // Not just gone from the optimistic UI — gone from the database. A
+  // reload should not bring it back.
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Supprimer' })).toHaveCount(0)
 })

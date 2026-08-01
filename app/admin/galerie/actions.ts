@@ -57,7 +57,23 @@ export async function saveAlbum(formData: FormData) {
 // arguably the wrong relative order" rather than data loss, a proper
 // transactional position (e.g. a DB sequence or a serializable retry) is
 // not worth the added complexity here.
-export async function addImages(albumId: string, uploads: UploadedImage[]) {
+export type InsertedImage = {
+  id: string
+  storagePath: string
+  altText: string
+  width: number
+  height: number
+}
+
+// Returns the inserted rows (with their real database ids) rather than
+// leaving the caller to invent placeholder ids for optimistic UI: a
+// placeholder id is not a valid uuid, so any follow-up call scoped by
+// `.eq('id', imageId)` — updateImageAlt, deleteImage — would silently
+// match nothing until the page reloaded and picked up the real id.
+export async function addImages(
+  albumId: string,
+  uploads: UploadedImage[],
+): Promise<{ images: InsertedImage[] } | { error: string }> {
   const supabase = await createServerClient()
 
   const { count } = await supabase
@@ -65,24 +81,49 @@ export async function addImages(albumId: string, uploads: UploadedImage[]) {
     .select('id', { count: 'exact', head: true })
     .eq('album_id', albumId)
 
-  await supabase.from('gallery_images').insert(
-    uploads.map((upload, index) => ({
-      album_id: albumId,
-      storage_path: upload.path,
-      width: upload.width,
-      height: upload.height,
-      position: (count ?? 0) + index,
-    })),
-  )
+  const { data, error } = await supabase
+    .from('gallery_images')
+    .insert(
+      uploads.map((upload, index) => ({
+        album_id: albumId,
+        storage_path: upload.path,
+        width: upload.width,
+        height: upload.height,
+        position: (count ?? 0) + index,
+      })),
+    )
+    .select('id, storage_path, alt_text, width, height')
+
+  if (error || !data) return { error: "L'ajout des photos a échoué." }
 
   revalidatePath('/galerie')
   revalidatePath(`/admin/galerie/${albumId}`)
+
+  return {
+    images: data.map((row) => ({
+      id: row.id,
+      storagePath: row.storage_path,
+      altText: row.alt_text,
+      width: row.width,
+      height: row.height,
+    })),
+  }
 }
 
-export async function updateImageAlt(imageId: string, altText: string) {
+export async function updateImageAlt(
+  imageId: string,
+  altText: string,
+): Promise<{ error?: string }> {
   const supabase = await createServerClient()
-  await supabase.from('gallery_images').update({ alt_text: altText }).eq('id', imageId)
+  const { error } = await supabase
+    .from('gallery_images')
+    .update({ alt_text: altText })
+    .eq('id', imageId)
+
+  if (error) return { error: "L'enregistrement du texte alternatif a échoué." }
+
   revalidatePath('/galerie')
+  return {}
 }
 
 // Deleting an image removes only the database row here; the underlying
@@ -96,8 +137,12 @@ export async function updateImageAlt(imageId: string, altText: string) {
 // that diffs storage objects against gallery_images.storage_path) is the
 // right place to reclaim orphaned files without coupling that risk to the
 // interactive delete button.
-export async function deleteImage(imageId: string) {
+export async function deleteImage(imageId: string): Promise<{ error?: string }> {
   const supabase = await createServerClient()
-  await supabase.from('gallery_images').delete().eq('id', imageId)
+  const { error } = await supabase.from('gallery_images').delete().eq('id', imageId)
+
+  if (error) return { error: "La suppression a échoué." }
+
   revalidatePath('/galerie')
+  return {}
 }

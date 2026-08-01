@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useState, useTransition } from 'react'
+import { useActionState, useState } from 'react'
 import { MediaUploader, type UploadedImage } from './MediaUploader'
 import { mediaUrl } from '@/lib/media'
 import {
@@ -35,7 +35,7 @@ export function AlbumEditor({
   images?: AlbumImageValue[]
 }) {
   const [images, setImages] = useState<AlbumImageValue[]>(initialImages)
-  const [, startTransition] = useTransition()
+  const [imagesError, setImagesError] = useState<string | null>(null)
 
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     async (_prev, formData) => {
@@ -45,43 +45,58 @@ export function AlbumEditor({
     {},
   )
 
-  function handleUploaded(uploads: UploadedImage[]) {
+  // addImages returns the inserted rows (with their real database ids)
+  // rather than being treated as fire-and-forget: an id invented on the
+  // client would not be a valid uuid, so a follow-up alt-text edit or
+  // delete on a just-uploaded photo would silently match no row until the
+  // page was reloaded and picked up the real id.
+  async function handleUploaded(uploads: UploadedImage[]) {
     if (!initial?.id) return
-    const albumId = initial.id
+    setImagesError(null)
 
-    // Optimistic: show the new thumbnails immediately rather than waiting
-    // for a full page reload, since addImages doesn't return the rows it
-    // just inserted.
-    setImages((current) => [
-      ...current,
-      ...uploads.map((upload, i) => ({
-        id: `pending-${Date.now()}-${i}`,
-        storagePath: upload.path,
-        altText: '',
-        width: upload.width,
-        height: upload.height,
-      })),
-    ])
-
-    startTransition(() => {
-      void addImages(albumId, uploads)
-    })
+    const result = await addImages(initial.id, uploads)
+    if ('error' in result) {
+      setImagesError(result.error)
+      return
+    }
+    setImages((current) => [...current, ...result.images])
   }
 
-  function handleDelete(imageId: string) {
+  async function handleDelete(imageId: string) {
+    const removed = images.find((image) => image.id === imageId)
+    const removedIndex = images.findIndex((image) => image.id === imageId)
     setImages((current) => current.filter((image) => image.id !== imageId))
-    startTransition(() => {
-      void deleteImage(imageId)
-    })
+    setImagesError(null)
+
+    const result = await deleteImage(imageId)
+    if (result.error) {
+      setImagesError(result.error)
+      // Put it back where it was rather than silently leaving a photo
+      // that "disappeared" but is still live in the database.
+      if (removed) {
+        setImages((current) => [
+          ...current.slice(0, removedIndex),
+          removed,
+          ...current.slice(removedIndex),
+        ])
+      }
+    }
   }
 
-  function handleAltChange(imageId: string, altText: string) {
+  async function handleAltChange(imageId: string, altText: string) {
+    const previous = images.find((image) => image.id === imageId)?.altText ?? ''
     setImages((current) =>
       current.map((image) => (image.id === imageId ? { ...image, altText } : image)),
     )
-    startTransition(() => {
-      void updateImageAlt(imageId, altText)
-    })
+    setImagesError(null)
+
+    const result = await updateImageAlt(imageId, altText)
+    if (result.error) {
+      setImagesError(result.error)
+      setImages((current) =>
+        current.map((image) => (image.id === imageId ? { ...image, altText: previous } : image)),
+      )
+    }
   }
 
   return (
@@ -151,6 +166,12 @@ export function AlbumEditor({
             multiple
             onUploaded={handleUploaded}
           />
+
+          {imagesError && (
+            <p role="alert" className="text-sm text-alerte">
+              {imagesError}
+            </p>
+          )}
 
           {images.length > 0 && (
             <ul className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
