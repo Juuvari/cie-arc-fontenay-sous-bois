@@ -18,6 +18,12 @@ export async function submitContact(formData: FormData) {
   }
 
   const headerList = await headers()
+  // The limiter's correctness depends on `x-forwarded-for` being set by a
+  // trusted proxy, not by the caller. Vercel (this app's deploy target)
+  // overwrites this header reliably, so trusting its first hop is sound
+  // here. It would NOT hold on a bare Node or Docker deployment without a
+  // trusted reverse proxy in front — a caller could set any IP it likes
+  // and the rate limiter would silently stop working.
   const ip = headerList.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'inconnu'
   const hashed = hashIp(ip, process.env.RATE_LIMIT_SALT ?? 'sel-par-defaut')
 

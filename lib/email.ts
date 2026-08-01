@@ -17,6 +17,11 @@ export async function sendContactMessage(input: ContactInput): Promise<{ ok: boo
     const resend = new Resend(apiKey)
 
     const { error } = await resend.emails.send({
+      // Two different addresses, both intentional: this is the automated
+      // envelope sender (Resend must be authorised to send as this
+      // domain). `contact@…`, hardcoded in actions.ts as the delivery-
+      // failure fallback, is the address a human reads and replies from.
+      // Do not "fix" this into one address.
       from: process.env.CONTACT_SENDER ?? 'site@ciedarcfontenaysbois.fr',
       to,
       replyTo: input.email,

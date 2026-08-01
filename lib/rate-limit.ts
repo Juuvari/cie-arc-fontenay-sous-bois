@@ -25,14 +25,31 @@ export async function isRateLimited(
   const supabase = adminClient()
   const since = new Date(Date.now() - windowMinutes * 60_000).toISOString()
 
-  const { count } = await supabase
+  const { count, error: countError } = await supabase
     .from('contact_rate_limit')
     .select('id', { count: 'exact', head: true })
     .eq('hashed_ip', hashedIp)
     .gte('created_at', since)
 
+  // Deliberate fail-open: if the counter table is unreachable or
+  // misconfigured, this is a club recruiting form — "comment s'inscrire ?"
+  // — and silently dropping a legitimate enquiry is worse than allowing
+  // unlimited sends until the outage is fixed. Never log the IP or its
+  // hash, only that the check failed.
+  if (countError) {
+    console.error('contact_rate_limit count query failed, allowing send:', countError.message)
+    return false
+  }
+
   if ((count ?? 0) >= max) return true
 
-  await supabase.from('contact_rate_limit').insert({ hashed_ip: hashedIp })
+  const { error: insertError } = await supabase
+    .from('contact_rate_limit')
+    .insert({ hashed_ip: hashedIp })
+
+  if (insertError) {
+    console.error('contact_rate_limit insert failed:', insertError.message)
+  }
+
   return false
 }
