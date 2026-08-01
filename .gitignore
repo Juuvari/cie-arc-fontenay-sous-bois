@@ -30,3 +30,7 @@ test-results/
 
 # Claude Code local machine settings (may capture keys in allowlisted commands)
 .claude/settings.local.json
+
+# Editor swap files
+*.swp
+*.swo
