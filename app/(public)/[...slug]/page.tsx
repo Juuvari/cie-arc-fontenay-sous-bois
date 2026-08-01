@@ -36,10 +36,12 @@ export default async function ContentPageRoute({
   if (!page) notFound()
 
   return (
-    <article className="prose-club">
+    <>
       <SectionSubNav slug={slug} />
-      <h1 className="mb-8 text-4xl">{page.frontmatter.title}</h1>
-      <MDXRemote source={page.body} />
-    </article>
+      <article className="prose-club">
+        <h1 className="mb-8 text-4xl">{page.frontmatter.title}</h1>
+        <MDXRemote source={page.body} />
+      </article>
+    </>
   )
 }

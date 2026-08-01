@@ -11,6 +11,22 @@ test('the section sub-nav on a child page links to its siblings', async ({ page 
   )
 })
 
+test('the section sub-nav is not nested inside the article (no prose bullet styling)', async ({
+  page,
+}) => {
+  await page.goto('/la-compagnie/histoire')
+
+  const subNav = page.getByRole('navigation', { name: 'Pages de la section' })
+  const nestedInArticle = page.locator('article.prose-club nav[aria-label="Pages de la section"]')
+  await expect(nestedInArticle).toHaveCount(0)
+
+  const firstItemMarker = await subNav
+    .getByRole('link', { name: 'Présentation' })
+    .locator('..')
+    .evaluate((li) => getComputedStyle(li).listStyleType)
+  expect(firstItemMarker).toBe('none')
+})
+
 test('the current page in the section sub-nav carries aria-current="page"', async ({ page }) => {
   await page.goto('/la-compagnie/histoire')
 
