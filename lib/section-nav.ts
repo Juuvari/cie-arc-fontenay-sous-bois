@@ -47,6 +47,10 @@ export function getSectionNav(pages: ContentPage[], slug: string[]): SectionNavI
     .filter((page) => page.slug.length > 1)
     .sort(byOrderThenTitle)
 
+  // Every section is expected to have a hub (an index.mdx, slug length 1)
+  // — if one is somehow missing, this silently falls back to listing just
+  // the children with no leading "Présentation" entry, rather than
+  // throwing.
   const ordered = hub ? [hub, ...children] : children
   const currentHref = toHref(slug)
 

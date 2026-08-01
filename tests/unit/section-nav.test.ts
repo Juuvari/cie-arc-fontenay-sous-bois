@@ -66,7 +66,7 @@ describe('getSectionNav', () => {
     ])
   })
 
-  it('renders nothing for a section with only one page (hub + one child)', () => {
+  it('includes both pages for a section with exactly one child', () => {
     const result = getSectionNav(pages, ['tradition-et-chevalerie', 'charte'])
     // two pages total (hub + charte) — this is a real sub-nav case
     expect(result.length).toBe(2)
