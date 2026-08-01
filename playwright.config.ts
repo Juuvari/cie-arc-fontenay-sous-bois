@@ -18,5 +18,10 @@ export default defineConfig({
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // Opt-in for next.config.ts's local-Supabase image allowance (see the
+    // comment there). Set only here, for this build, never in a production
+    // deploy — the upload e2e test needs next/image to fetch cover images
+    // from the local Supabase storage bucket.
+    env: { ...process.env, ALLOW_LOCAL_IMAGES: '1' },
   },
 })

@@ -1,18 +1,36 @@
 import type { NextConfig } from "next";
 
+// Opt-in only: playwright.config.ts sets this explicitly for the e2e run
+// (which builds and starts the app exactly as production would). A plain
+// production deploy never sets it, so the local-IP allowance below never
+// ships. NODE_ENV can't be used for this gate — Playwright's webServer runs
+// `next build && next start`, which is NODE_ENV=production too, so keying
+// off NODE_ENV would either break the e2e run or leak the flag into prod.
+const allowLocalImages = process.env.ALLOW_LOCAL_IMAGES === '1'
+
 const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: '*.supabase.co', pathname: '/storage/v1/object/public/**' },
-      { protocol: 'http', hostname: '127.0.0.1', port: '54321', pathname: '/storage/v1/object/public/**' },
+      // Local Supabase, dev/e2e only — never present in a production build.
+      ...(allowLocalImages
+        ? [
+            {
+              protocol: 'http' as const,
+              hostname: '127.0.0.1',
+              port: '54321',
+              pathname: '/storage/v1/object/public/**',
+            },
+          ]
+        : []),
     ],
-    // The 127.0.0.1 pattern above only ever matches the local Supabase
-    // instance used in dev and e2e tests; production always serves images
-    // from *.supabase.co over https. Next's image optimizer otherwise
-    // refuses to fetch any upstream that resolves to a private IP as an
-    // SSRF guard, which would also block the local pattern we deliberately
-    // allow above.
-    dangerouslyAllowLocalIP: true,
+    // Next's image optimizer refuses to fetch any upstream that resolves to
+    // a private IP, as an SSRF guard — this stays off in production so the
+    // guard keeps protecting the *.supabase.co pattern above (relevant to
+    // DNS-rebinding-style attacks even though that hostname is never
+    // literally local). It's enabled only for the dev/e2e local-Supabase
+    // pattern above, under the same explicit opt-in.
+    ...(allowLocalImages ? { dangerouslyAllowLocalIP: true } : {}),
   },
 };
 

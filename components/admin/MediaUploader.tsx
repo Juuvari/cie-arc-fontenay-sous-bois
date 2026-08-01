@@ -12,6 +12,31 @@ type FileState = {
   message?: string
 }
 
+// A volunteer uploading photos on patchy club wifi should see French, not
+// whatever string the browser or Supabase's client happened to throw (e.g.
+// "Failed to fetch"). Recognise the failure modes we actually expect and
+// fall back to a generic French message for anything else, rather than
+// surfacing the raw error text.
+function toFrenchUploadError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  const lower = raw.toLowerCase()
+
+  if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('network request failed')) {
+    return 'connexion interrompue'
+  }
+  if (lower.includes('the operation was aborted') || lower.includes('aborterror')) {
+    return 'envoi interrompu'
+  }
+  if (lower.includes('payload too large') || lower.includes('exceeded the maximum allowed size')) {
+    return 'fichier trop volumineux'
+  }
+  if (lower.includes('impossible de préparer') || lower.includes('la conversion de l’image') || lower.includes('la conversion de l\'image')) {
+    return raw
+  }
+
+  return 'une erreur est survenue'
+}
+
 export function MediaUploader({
   label,
   prefix,
@@ -61,7 +86,7 @@ export function MediaUploader({
         setFiles((current) =>
           current.map((entry, i) =>
             i === index
-              ? { ...entry, status: 'error', message: (error as Error).message }
+              ? { ...entry, status: 'error', message: toFrenchUploadError(error) }
               : entry,
           ),
         )
