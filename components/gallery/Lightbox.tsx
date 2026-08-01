@@ -10,6 +10,10 @@ export function Lightbox({ images }: { images: AlbumImage[] }) {
   const [index, setIndex] = useState<number | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const triggerRefs = useRef<(HTMLButtonElement | null)[]>([])
+  // Which thumbnail opened the dialog, so focus can return to it on close
+  // regardless of which dismissal path was used (Escape, overlay click,
+  // close button) or which image the user arrowed to in between.
+  const openerIndexRef = useRef<number | null>(null)
 
   // The dialog is portaled straight under <body> so it can be marked as
   // the one interactive thing on the page: making an *ancestor* (e.g. the
@@ -75,11 +79,26 @@ export function Lightbox({ images }: { images: AlbumImage[] }) {
     }
   }, [index, images.length, portalNode])
 
-  function close(openerIndex: number) {
-    setIndex(null)
-    // Return focus to the thumbnail that opened the dialog rather than
-    // dropping it back to <body>.
+  // Restoring focus to the opening thumbnail has to happen *after* the DOM
+  // has committed the close and the effect above has stripped `inert` from
+  // the background — an inert subtree cannot receive focus, so calling
+  // .focus() synchronously inside the click handler that also calls
+  // setIndex(null) is a no-op (the state update is batched; the cleanup
+  // that removes `inert` hasn't run yet). React guarantees every effect
+  // cleanup from the previous commit runs before any effect body for the
+  // next commit, so by the time this effect's body runs, the trigger is
+  // guaranteed to be focusable again.
+  useEffect(() => {
+    if (index !== null) return
+    const openerIndex = openerIndexRef.current
+    if (openerIndex === null) return
+    openerIndexRef.current = null
     triggerRefs.current[openerIndex]?.focus()
+  }, [index])
+
+  function open(i: number) {
+    openerIndexRef.current = i
+    setIndex(i)
   }
 
   const current = index === null ? null : images[index]
@@ -95,7 +114,7 @@ export function Lightbox({ images }: { images: AlbumImage[] }) {
                 triggerRefs.current[i] = node
               }}
               aria-label={`Agrandir : ${image.altText || 'photo du club'}`}
-              onClick={() => setIndex(i)}
+              onClick={() => open(i)}
               className="block w-full overflow-hidden rounded-sm"
             >
               <Image
@@ -118,7 +137,7 @@ export function Lightbox({ images }: { images: AlbumImage[] }) {
             role="dialog"
             aria-modal="true"
             aria-label={current.altText || 'Photo agrandie'}
-            onClick={() => close(index)}
+            onClick={() => setIndex(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-nuit/95 p-6"
           >
             <Image
@@ -135,7 +154,7 @@ export function Lightbox({ images }: { images: AlbumImage[] }) {
               aria-label="Fermer"
               onClick={(event) => {
                 event.stopPropagation()
-                close(index)
+                setIndex(null)
               }}
               className="label-caps absolute right-6 top-6 text-parchemin"
             >

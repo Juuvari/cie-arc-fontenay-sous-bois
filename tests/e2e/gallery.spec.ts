@@ -54,6 +54,12 @@ test('an album created in the admin appears in the public gallery', async ({ pag
   await expect(page.getByRole('status')).toContainText(/1 image envoyée/i, {
     timeout: 30_000,
   })
+  // The status text only reflects the storage upload finishing —
+  // MediaUploader doesn't await addImages, the DB insert that actually
+  // attaches the photo to the album. Wait for that request to settle
+  // before navigating away, or the next page can render before the photo
+  // is in the database.
+  await page.waitForLoadState('networkidle')
 
   await page.goto('/galerie')
   await expect(page.getByRole('heading', { name: 'Bouquet provincial 2026' })).toBeVisible()
@@ -109,4 +115,55 @@ test('deleting a freshly uploaded photo removes it permanently', async ({ page }
   // reload should not bring it back.
   await page.reload()
   await expect(page.getByRole('button', { name: 'Supprimer' })).toHaveCount(0)
+})
+
+// Regression coverage for a bug introduced while making the lightbox's
+// background inert: focus restoration was moved into the same synchronous
+// click handler as setIndex(null), but the DOM commit that strips `inert`
+// from the background (an inert subtree cannot receive focus) hadn't
+// happened yet at that point, so .focus() silently did nothing and focus
+// dropped to <body>. Uses two photos and asserts on the *second*
+// thumbnail specifically — with only one photo on the page, "focus
+// returned somewhere" and "focus returned to the thumbnail that opened
+// the dialog" are indistinguishable.
+test('closing the lightbox returns focus to the thumbnail that opened it', async ({ page }) => {
+  await loginAsPublisher(page)
+  await createAlbum(page, 'Album focus clavier 2026')
+
+  await page.getByLabel(/photos de l'album/i).setInputFiles([PHOTO, PHOTO])
+  await expect(page.getByRole('status')).toContainText(/2 images envoyées/i, {
+    timeout: 30_000,
+  })
+  // The status text above only reflects the storage upload finishing —
+  // MediaUploader doesn't await addImages (the DB insert that actually
+  // attaches the photos to the album). Wait for that request to settle
+  // before a hard navigation, which renders once from whatever is in the
+  // database at that instant rather than polling for it to show up.
+  await page.waitForLoadState('networkidle')
+
+  await page.goto('/galerie/album-focus-clavier-2026')
+
+  const thumbnails = page.getByRole('button', { name: /agrandir/i })
+  await expect(thumbnails).toHaveCount(2)
+
+  // Escape
+  await thumbnails.nth(1).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(thumbnails.nth(1)).toBeFocused()
+
+  // Overlay click (away from the image and the close button)
+  await thumbnails.nth(1).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('dialog').click({ position: { x: 10, y: 10 } })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(thumbnails.nth(1)).toBeFocused()
+
+  // Close button
+  await thumbnails.nth(1).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: 'Fermer' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(thumbnails.nth(1)).toBeFocused()
 })
