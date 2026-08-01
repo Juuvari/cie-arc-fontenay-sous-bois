@@ -1,5 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { cache } from 'react'
 import matter from 'gray-matter'
 
 const CONTENT_ROOT = path.join(process.cwd(), 'content', 'pages')
@@ -49,7 +50,13 @@ async function findMdxFiles(dir: string, prefix = ''): Promise<string[]> {
   return files
 }
 
-export async function listContentPages(): Promise<ContentPage[]> {
+/**
+ * Walks content/pages and parses every file's frontmatter. Wrapped in
+ * React's cache() so the many pages that each call getContentPage (which
+ * re-derives from this list) share a single walk per render instead of
+ * re-reading and re-parsing the whole tree on every call.
+ */
+export const listContentPages = cache(async (): Promise<ContentPage[]> => {
   const files = await findMdxFiles(CONTENT_ROOT)
 
   const pages = await Promise.all(
@@ -68,7 +75,7 @@ export async function listContentPages(): Promise<ContentPage[]> {
   return pages.sort(
     (a, b) => (a.frontmatter.order ?? 999) - (b.frontmatter.order ?? 999),
   )
-}
+})
 
 export async function getContentPage(
   slug: string[],

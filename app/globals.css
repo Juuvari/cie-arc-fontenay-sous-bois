@@ -84,4 +84,25 @@
     text-decoration-color: var(--color-laiton);
     text-underline-offset: 3px;
   }
+
+  /* Callout for practical warnings (e.g. "horaires à confirmer") — needs to
+     read as distinctly different from body text, not just a bold lead-in,
+     since acting on stale information here means a member travels to an
+     empty hall. */
+  .prose-club blockquote {
+    margin: 0 0 1.25rem;
+    border-left: 3px solid var(--color-laiton);
+    background-color: var(--color-parchemin-2);
+    border-radius: 0.125rem;
+    padding: 1rem 1.25rem;
+  }
+
+  .prose-club blockquote p {
+    margin-bottom: 0;
+    color: var(--color-corps);
+  }
+
+  .prose-club blockquote p + p {
+    margin-top: 0.75rem;
+  }
 }

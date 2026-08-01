@@ -32,6 +32,17 @@ const nextConfig: NextConfig = {
     // pattern above, under the same explicit opt-in.
     ...(allowLocalImages ? { dangerouslyAllowLocalIP: true } : {}),
   },
+
+  // Permanent (308) redirects from the old Wix site's paths, so the old
+  // domain's search ranking transfers when it is repointed here.
+  async redirects() {
+    return [
+      { source: '/blog-1', destination: '/actualites', permanent: true },
+      { source: '/galerie-photos', destination: '/galerie', permanent: true },
+      // Old competition-calendar path, until the calendar sub-project ships.
+      { source: '/tirs-traditionnels', destination: '/pratiquer', permanent: true },
+    ]
+  },
 };
 
 export default nextConfig;
