@@ -17,6 +17,13 @@ export async function submitContact(formData: FormData) {
     return { error: 'Tous les champs sont obligatoires.' }
   }
 
+  // type="email" only validates client-side; a direct POST (or a disabled
+  // client) can submit anything, and this value becomes the email's
+  // replyTo header.
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: 'Adresse e-mail invalide.' }
+  }
+
   const headerList = await headers()
   // The limiter's correctness depends on `x-forwarded-for` being set by a
   // trusted proxy, not by the caller. Vercel (this app's deploy target)
@@ -25,7 +32,17 @@ export async function submitContact(formData: FormData) {
   // trusted reverse proxy in front — a caller could set any IP it likes
   // and the rate limiter would silently stop working.
   const ip = headerList.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'inconnu'
-  const hashed = hashIp(ip, process.env.RATE_LIMIT_SALT ?? 'sel-par-defaut')
+
+  const salt = process.env.RATE_LIMIT_SALT
+  if (!salt) {
+    // No fallback: a hardcoded default salt would make every stored hash
+    // trivially reversible, turning contact_rate_limit into a plain-text
+    // visitor log despite the "only a salted hash is stored" claim in its
+    // migration comment. Matches lib/media.ts's stance on missing config —
+    // throw loudly rather than silently degrade privacy.
+    throw new Error('RATE_LIMIT_SALT is not set — cannot hash the visitor IP. Check .env.local.')
+  }
+  const hashed = hashIp(ip, salt)
 
   if (await isRateLimited(hashed)) {
     return { error: 'Trop de messages envoyés. Réessayez dans une heure.' }
