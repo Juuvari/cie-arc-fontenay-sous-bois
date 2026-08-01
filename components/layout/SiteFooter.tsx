@@ -1,11 +1,28 @@
 import Link from 'next/link'
 import { NAV_ITEMS } from '@/lib/nav'
+import { listContentPages } from '@/lib/content'
+import { getSectionChildren } from '@/lib/section-nav'
 
-export function SiteFooter() {
+// Sections (as opposed to the childless top-level destinations like
+// Actualités or Galerie) are the NAV_ITEMS whose href matches a section
+// slug in the content tree.
+const SECTION_SLUGS = ['la-compagnie', 'tradition-et-chevalerie', 'pratiquer']
+
+export async function SiteFooter() {
+  const pages = await listContentPages()
+
+  const groups = NAV_ITEMS.map((item) => {
+    const sectionSlug = item.href.replace(/^\//, '')
+    const children = SECTION_SLUGS.includes(sectionSlug)
+      ? getSectionChildren(pages, sectionSlug)
+      : []
+    return { ...item, children }
+  })
+
   return (
     <footer className="mt-20 bg-foret text-parchemin">
       <div className="mx-auto max-w-6xl px-6 py-12">
-        <div className="flex flex-col gap-8 md:flex-row md:justify-between">
+        <div className="flex flex-col gap-10 md:flex-row md:justify-between">
           <div>
             <p className="font-serif text-lg">Compagnie d&apos;Arc de Fontenay-sous-Bois</p>
             <p className="mt-2 text-sm text-parchemin/70">
@@ -15,13 +32,27 @@ export function SiteFooter() {
             </p>
           </div>
 
-          <nav aria-label="Navigation de pied de page">
-            <ul className="flex flex-col gap-2">
-              {NAV_ITEMS.map((item) => (
-                <li key={item.href}>
-                  <Link href={item.href} className="label-caps text-parchemin/80 hover:text-laiton-clair">
-                    {item.label}
+          <nav aria-label="Plan du site">
+            <ul className="grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3">
+              {groups.map((group) => (
+                <li key={group.href}>
+                  <Link href={group.href} className="label-caps text-parchemin/80 hover:text-laiton-clair">
+                    {group.label}
                   </Link>
+                  {group.children.length > 0 && (
+                    <ul className="mt-3 flex flex-col gap-2">
+                      {group.children.map((child) => (
+                        <li key={child.href}>
+                          <Link
+                            href={child.href}
+                            className="text-sm text-parchemin/70 hover:text-laiton-clair"
+                          >
+                            {child.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>
