@@ -1,0 +1,14 @@
+-- completeProfile() (Task 4) writes display_name and signup_message
+-- together, in one UPDATE, as part of the complement step every self-signup
+-- must pass through. `authenticated` could so far only write display_name
+-- (0002_rls_policies.sql); this extends that grant to also cover
+-- signup_message.
+--
+-- Deliberately exactly these two columns, added to the existing grant
+-- rather than replacing it. status and role stay ungranted: column grants
+-- are per-role, and `authenticated` covers every member, so adding either
+-- one here would undo Task 1's escalation fix in a single line — a member
+-- could then approve or promote themselves. Administrative writes to those
+-- columns go through the security-definer functions in
+-- 0005_member_admin_functions.sql instead, which check is_admin() first.
+grant update (display_name, signup_message) on public.profiles to authenticated;

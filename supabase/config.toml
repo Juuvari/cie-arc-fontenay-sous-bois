@@ -181,7 +181,7 @@ refresh_token_reuse_interval = 10
 # see the warning on that setting below — it disables the whole email
 # provider, including login. This must also be set on the hosted project —
 # config.toml only binds the local stack.
-enable_signup = false
+enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts

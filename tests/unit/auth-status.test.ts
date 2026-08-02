@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { destinationFor } from '@/lib/auth-status'
+import { destinationFor, hasProfileDetails, waitingStateFor } from '@/lib/auth-status'
 
 describe('destinationFor', () => {
   it('sends an unauthenticated visitor to the login page', () => {
@@ -35,5 +35,64 @@ describe('destinationFor', () => {
   it('requires the complement step even when details are missing on an approved account', () => {
     expect(destinationFor({ status: 'approved', hasProfileDetails: false, emailConfirmed: true }))
       .toBe('/inscription/complement')
+  })
+})
+
+describe('waitingStateFor', () => {
+  it('shows the unconfirmed-email state for a pending member who has not confirmed', () => {
+    expect(waitingStateFor({ status: 'pending', emailConfirmed: false })).toBe('unconfirmed')
+  })
+
+  it('shows the pending-review state for a pending, confirmed member', () => {
+    expect(waitingStateFor({ status: 'pending', emailConfirmed: true })).toBe('pending')
+  })
+
+  it('shows the suspended state for a suspended member', () => {
+    expect(waitingStateFor({ status: 'suspended', emailConfirmed: true })).toBe('suspended')
+  })
+
+  // A suspended member whose email was never confirmed is possible — an
+  // admin can suspend a still-pending signup directly (suspend_member has
+  // no confirmation precondition). Status wins: suspension is a deliberate
+  // admin action with one resolution (contact the club), whereas "confirm
+  // your email" is something the member could act on but which would
+  // change nothing here — showing it to a suspended member sends them off
+  // to fix a problem that was never the actual blocker, which is exactly
+  // the confused-support-email failure mode this page exists to prevent.
+  it('shows the suspended state even when the email was never confirmed', () => {
+    expect(waitingStateFor({ status: 'suspended', emailConfirmed: false })).toBe('suspended')
+  })
+})
+
+describe('hasProfileDetails', () => {
+  // handle_new_user() (0001_initial_schema.sql) always sets display_name to
+  // a fallback (the email's local part) when no metadata is supplied, so a
+  // fresh self-signup already has a non-null display_name. signup_message
+  // is the only field that is genuinely null until completeProfile runs.
+  it('is false for a fresh signup that has not completed the complement step', () => {
+    expect(hasProfileDetails({ signupMessage: null, approvedAt: null })).toBe(false)
+  })
+
+  it('is true once signup_message has been written', () => {
+    expect(hasProfileDetails({ signupMessage: 'Licence 123456.', approvedAt: null }))
+      .toBe(true)
+  })
+
+  // approve_member() (0005_member_admin_functions.sql) nulls signup_message
+  // on approval — it's a one-time review artifact, not meant to persist.
+  // Without approved_at as a second, durable signal, every approved member
+  // would read as "incomplete" forever and get bounced back to
+  // /inscription/complement on every visit to /compte/en-attente.
+  it('stays true after approval nulls signup_message, via approved_at', () => {
+    expect(hasProfileDetails({ signupMessage: null, approvedAt: '2026-01-01T00:00:00Z' }))
+      .toBe(true)
+  })
+
+  // suspend_member() does not clear approved_at, so a member who was
+  // approved and later suspended must not be sent back through the
+  // complement step either.
+  it('stays true for a member suspended after a prior approval', () => {
+    expect(hasProfileDetails({ signupMessage: null, approvedAt: '2026-01-01T00:00:00Z' }))
+      .toBe(true)
   })
 })
