@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 import Link from 'next/link'
 import { signUp } from './actions'
+import { GoogleButton } from '@/components/auth/GoogleButton'
 
 const initialState: { error?: string } = {}
 
@@ -61,6 +62,10 @@ export default function SignUpPage() {
           {pending ? 'Envoi…' : 'Demander un accès'}
         </button>
       </form>
+
+      <div className="mt-4">
+        <GoogleButton label="Continuer avec Google" />
+      </div>
 
       <div className="mt-6 flex flex-col gap-2 text-sm">
         <Link href="/connexion" className="text-secondaire hover:text-sauge">

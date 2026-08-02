@@ -87,3 +87,17 @@ test('a signed-in pending member is denied by the admin gate', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Accès réservé' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Articles' })).not.toBeVisible()
 })
+
+test('the OAuth callback fails gracefully without a valid code', async ({ page }) => {
+  await page.goto('/auth/callback?error=access_denied')
+  await expect(page).toHaveURL(/\/connexion/)
+  // Scoped to <main> — Next's route announcer also carries role="alert"
+  // (id="__next-route-announcer__"), a collision already hit twice in this
+  // project (see the password-reset plan's getByRole('status') note).
+  await expect(page.locator('main').getByRole('alert')).toContainText(/connexion/i)
+})
+
+test('the OAuth callback rejects a bogus code', async ({ page }) => {
+  await page.goto('/auth/callback?code=not-a-real-code')
+  await expect(page).toHaveURL(/\/connexion/)
+})

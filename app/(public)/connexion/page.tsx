@@ -1,10 +1,28 @@
 'use client'
 
-import { useActionState } from 'react'
+import { Suspense, useActionState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { signIn } from './actions'
+import { GoogleButton } from '@/components/auth/GoogleButton'
 
 const initialState: { error?: string } = {}
+
+// The parameter is attacker-controllable (anyone can link to
+// /connexion?erreur=anything). Only the one value our own callback route
+// sets renders a message — mapping arbitrary values to text would let a
+// crafted link put chosen content on the club's login page.
+function OAuthErrorAlert() {
+  const searchParams = useSearchParams()
+  if (searchParams.get('erreur') !== 'oauth') return null
+
+  return (
+    <p role="alert" className="text-sm text-alerte">
+      La connexion avec Google a échoué. Réessayez ou utilisez votre adresse
+      e-mail et votre mot de passe.
+    </p>
+  )
+}
 
 export default function LoginPage() {
   const [state, formAction, pending] = useActionState(
@@ -17,7 +35,11 @@ export default function LoginPage() {
     <div className="mx-auto max-w-sm py-16">
       <h1 className="mb-8 text-3xl">Connexion</h1>
 
-      <form action={formAction} className="flex flex-col gap-4">
+      <Suspense fallback={null}>
+        <OAuthErrorAlert />
+      </Suspense>
+
+      <form action={formAction} className="mt-4 flex flex-col gap-4">
         <label className="flex flex-col gap-1">
           <span className="label-caps text-foret">Adresse e-mail</span>
           <input
@@ -54,6 +76,10 @@ export default function LoginPage() {
           {pending ? 'Connexion…' : 'Se connecter'}
         </button>
       </form>
+
+      <div className="mt-4">
+        <GoogleButton label="Continuer avec Google" />
+      </div>
 
       <div className="mt-6 flex flex-col gap-2 text-sm">
         <Link href="/inscription" className="text-secondaire hover:text-sauge">
