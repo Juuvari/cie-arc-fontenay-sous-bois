@@ -46,6 +46,38 @@ was unreachable throughout. Have someone at the club read that page.
 
 I did not do any of this. It needs accounts and credentials.
 
+### Where production stands, as of 2026-08-02
+
+Schema pushed (migrations through `0007`). **Google sign-in is live and
+verified by hand** — the one thing that could not be tested locally at all.
+
+**Email is on Resend's sandbox sender**, `onboarding@resend.dev`, pending the
+club's own domain. This works, with one limit that matters: the sandbox sender
+**only delivers to the address that owns the Resend account.** Every other
+recipient is silently dropped. So password resets, email confirmations, the
+contact form and the signup notification all reach the account owner and
+nobody else.
+
+**Do not onboard real members until the domain is verified.** If email
+confirmation is on, a new member cannot sign in until they click a link they
+will never receive — and you cannot tell them, because email is the broken
+thing. Do not switch confirmations off to work around it: that check is what
+catches a typo'd address, and approving someone whose address is wrong by one
+character means they can never be contacted and their reset goes nowhere.
+
+When the domain lands, three separate places need it — it is easy to do one
+and forget another:
+
+1. Verify the domain in Resend (SPF/DKIM DNS records).
+2. Point Supabase's custom SMTP at Resend, with a from-address **at that
+   domain**.
+3. Set `CONTACT_SENDER` in Vercel to an address at that domain. This is a
+   different setting from the SMTP configuration above.
+
+Then verify by hand: a real password reset arriving in an inbox, and a real
+signup producing an admin notification. Nothing in the test suite can see
+either.
+
 1. **Create the Supabase project.** Region `eu-west-3` (Paris) keeps member
    data in the EU. Then `npx supabase link --project-ref <ref>` and
    `npx supabase db push`.
