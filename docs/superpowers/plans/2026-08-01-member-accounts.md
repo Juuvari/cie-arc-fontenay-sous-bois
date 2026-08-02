@@ -917,7 +917,7 @@ Expected: FAIL — `/auth/callback` returns 404.
 ```ts
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
-import { destinationFor } from '@/lib/auth-status'
+import { destinationFor, getAuthContext } from '@/lib/auth-status'
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl
@@ -935,27 +935,34 @@ export async function GET(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return fail('oauth')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('status, display_name, signup_message')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  const destination = destinationFor({
-    status: (profile?.status as 'pending' | 'approved' | 'suspended') ?? null,
-    hasProfileDetails: Boolean(profile?.display_name && profile?.signup_message),
-    emailConfirmed: Boolean(user.email_confirmed_at),
-  })
+  const destination = destinationFor(await getAuthContext(supabase, user))
 
   return NextResponse.redirect(`${origin}${destination ?? '/'}`)
 }
 ```
 
-A Google user arrives with a `display_name` from Google metadata but no `signup_message`, so `destinationFor` routes them to the complement step — which is exactly why that step exists separately from the signup form.
+**Use `getAuthContext` — do not re-derive the context here.** It was extracted
+in Task 4 (`lib/auth-status.ts`) for this callback specifically. Deriving
+`hasProfileDetails` from `display_name && signup_message`, as an earlier draft
+of this plan did, is wrong twice over: `handle_new_user()` always sets
+`display_name` (falling back to the email's local part), and `approve_member()`
+nulls `signup_message` on approval — so every approved member would be bounced
+back to `/inscription/complement` forever. The durable signal is
+`signup_message !== null || approved_at !== null`, which `getAuthContext`
+already encapsulates.
+
+A Google user arrives with a `display_name` from Google metadata but no
+`signup_message` and no `approved_at`, so `destinationFor` routes them to the
+complement step — which is exactly why that step exists separately from the
+signup form.
 
 - [ ] **Step 4: Render the error on the login page**
 
 `app/(public)/connexion/page.tsx` reads `?erreur=oauth` and shows, in `role="alert"`: "La connexion avec Google a échoué. Réessayez ou utilisez votre adresse e-mail et votre mot de passe." Do not surface the raw provider error.
+
+That page is a **client** component (`'use client'`, `useActionState`), so reading the query string means `useSearchParams()` — which opts the route into client-side rendering and fails the build unless the part that calls it sits inside a `<Suspense>` boundary. Either wrap the form in `<Suspense>` or split the alert into a small client child. Step 8's `npm run build` is what catches this; do not skip it.
+
+Only `erreur=oauth` renders a message. Any other value renders nothing — the parameter is attacker-controllable, and mapping it to arbitrary text would put chosen content on the club's login page.
 
 - [ ] **Step 5: Implement the button**
 
