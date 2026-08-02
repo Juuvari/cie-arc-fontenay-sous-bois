@@ -131,3 +131,10 @@ describe('an approved member', () => {
     expect(data).toHaveLength(1)
   })
 })
+
+describe('signup_notification_log', () => {
+  it('is unreachable by anonymous callers', async () => {
+    const { error } = await anonClient().from('signup_notification_log').select('bucket')
+    expect(error).not.toBeNull()
+  })
+})

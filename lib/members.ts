@@ -32,7 +32,7 @@ function adminClient() {
  * the first call — otherwise members past the 50th silently render with no
  * email at all, with nothing on the page to say why.
  */
-async function listAllUserEmails(
+export async function listAllUserEmails(
   supabase: ReturnType<typeof adminClient>,
 ): Promise<{ emailById: Map<string, string>; error: null } | { emailById: null; error: { message: string } }> {
   const perPage = 200

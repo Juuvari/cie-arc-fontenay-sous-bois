@@ -130,6 +130,19 @@ I did not do any of this. It needs accounts and credentials.
 
    `CONTACT_SENDER` must be on a domain verified in Resend, or sending fails.
 
+   These same two variables also gate the signup notification (`lib/notify-
+   admins.ts`): when either is unset, a new signup still completes normally
+   but no email goes out — nothing breaks, admins just have to check the
+   pending badge instead. Once set, completing a profile sends one email,
+   from `CONTACT_SENDER`, to the address of every `admin`-role account with
+   `status = 'approved'` — each admin gets their own message, not a single
+   message with every admin in `to:`. It is rate-limited to at most one every
+   fifteen minutes (wall-clock buckets, so the wait is 0–15 minutes, not
+   always 15) regardless of how many people sign up in that window; the
+   message states only how many requests are waiting, not who they are. The
+   badge in the admin navigation is unaffected by the rate limit and always
+   shows the exact pending count.
+
 8. **Point the new domain at Vercel.** Leave the existing domain on Wix until
    the club has reviewed the new site in production.
 

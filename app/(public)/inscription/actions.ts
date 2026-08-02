@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation'
 import { createServerClient } from '@/lib/supabase/server'
+import { notifyAdminsOfSignup } from '@/lib/notify-admins'
 
 export async function signUp(formData: FormData) {
   const supabase = await createServerClient()
@@ -43,6 +44,11 @@ export async function completeProfile(formData: FormData) {
     .eq('id', user.id)
 
   if (error) return { error: "L'enregistrement a échoué." }
+
+  // Notify on completion, not on signUp: a half-finished registration has
+  // no name and is not yet actionable. Best-effort — must never break the
+  // signup a member is actively completing.
+  await notifyAdminsOfSignup()
 
   redirect('/compte/en-attente')
 }
