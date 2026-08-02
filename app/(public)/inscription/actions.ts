@@ -36,15 +36,22 @@ export async function completeProfile(formData: FormData) {
 
   // The page-level gate (complement/page.tsx) keeps an already-approved
   // member from ever seeing this form, but that gate never runs for a
-  // direct POST to this server action. Without this check, an approved
+  // direct POST to this server action. Without a check here, an approved
   // member resubmitting it would re-run the update and — now that this
   // action has an outbound side effect — fire a spurious admin
-  // notification too. Mirrors the page's own gate exactly, so a member
-  // still mid-signup (destination === this page) is the only one let
-  // through.
-  const destination = destinationFor(await getAuthContext(supabase, user))
-  if (destination !== '/inscription/complement') {
-    redirect(destination ?? '/')
+  // notification too.
+  //
+  // Gated on the status itself, not on where destinationFor would send
+  // them. destinationFor tests hasProfileDetails *before* status, so a
+  // suspended account that never completed this form also resolves to
+  // '/inscription/complement' — an admin who suspends a spam signup before
+  // it fills in the form would find it could still write its profile and
+  // burn the notification bucket, leaving a genuine applicant in the same
+  // fifteen minutes unannounced. Only a pending account that has not yet
+  // completed the step belongs here.
+  const context = await getAuthContext(supabase, user)
+  if (context.status !== 'pending' || context.hasProfileDetails) {
+    redirect(destinationFor(context) ?? '/')
   }
 
   const displayName = String(formData.get('displayName') ?? '').trim()

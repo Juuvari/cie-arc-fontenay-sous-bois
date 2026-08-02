@@ -60,7 +60,11 @@ export async function notifyAdminsOfSignup(): Promise<void> {
       .eq('status', 'pending')
 
     if (pendingError) {
-      console.error('notifyAdminsOfSignup failed to read pending count:', pendingError.message)
+      // Logged whole, not as `.message`: this is a `head: true` request, so
+      // PostgREST returns no body and `.message` is the empty string — the
+      // operator debugging a quiet notification window would get a log line
+      // with nothing after the colon.
+      console.error('notifyAdminsOfSignup failed to read pending count:', pendingError)
       return
     }
 

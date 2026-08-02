@@ -35,10 +35,19 @@ const { notifyAdminsOfSignup } = await import('@/lib/notify-admins')
 const testPassword = 'motdepasse-de-test-42'
 const senderAddress = 'notify-admins-test-sender@example.test'
 
-// 1-500 years out, randomised per run: astronomically unlikely to collide
-// with a bucket any other run (local or CI) has ever claimed, without
-// needing to delete rows this table's grants don't permit deleting.
-const fakeNow = Date.now() + (1 + Math.floor(Math.random() * 500)) * 365 * 24 * 3600 * 1000
+// Far-future bucket, unique per run, so repeated local runs cannot collide
+// with a bucket an earlier run already claimed — service_role has select and
+// insert on this table but not delete, so the test cannot clean up after
+// itself.
+//
+// Offset by a random 15-minute step within a ~570-year span rather than by a
+// whole number of years: 365 days is an exact multiple of the 15-minute
+// window, so a per-year offset only ever produced 500 distinct buckets for a
+// run starting in a given real quarter hour — about a 9% collision chance
+// after ten runs, and it bit hardest in exactly the repeated-local-run
+// workflow this exists to protect.
+const BUCKET_MS = 15 * 60 * 1000
+const fakeNow = Date.now() + (1 + Math.floor(Math.random() * 20_000_000)) * BUCKET_MS
 
 let approvedAdmin1Id: string
 let approvedAdmin2Id: string
@@ -160,6 +169,13 @@ describe('notifyAdminsOfSignup', () => {
       // Major finding named explicitly.
       expect(typeof call.to).toBe('string')
       expect(call.from).toBe(senderAddress)
+
+      // The count has to reach the message. Without this, reverting the
+      // pending-count bail — so a failed count falls through as `0` — would
+      // leave every test green while admins receive "0 demande(s) d'accès
+      // en attente" and nothing corrects it for fifteen minutes.
+      expect(call.subject).toMatch(/[1-9]\d* demande\(s\)/)
+      expect(call.text).toMatch(/[1-9]\d* demande\(s\)/)
     }
 
     const recipients = calls.map((call) => call.to).sort()
