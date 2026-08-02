@@ -996,6 +996,8 @@ export function GoogleButton({ label }: { label: string }) {
 
 Add it to both the login page (label "Continuer avec Google") and the signup page (same label — from the user's side the two are the same action, and Google decides whether it is a registration).
 
+**Known exposure, closed in Task 6's step 12.** `window.location.origin` means the `redirectTo` host is whatever host the visitor used. GoTrue validates it against `site_url` plus `additional_redirect_urls`; on a non-matching host it silently drops the path and returns the bare origin, so the code is never exchanged and the visitor lands on the home page signed out, with no error shown anywhere. Reaching the local app on `localhost:3000` rather than `127.0.0.1:3000` reproduces this. The allowlist must cover every host the site is served on, locally and on the hosted project.
+
 - [ ] **Step 6: Document the deployment steps**
 
 Add to `docs/HANDOFF.md` a section covering: creating a Google Cloud OAuth client, the consent screen, the authorised redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, and enabling the Google provider in Supabase with the client ID and secret. State plainly that Google sign-in does nothing until this is done, and that it cannot be tested locally without it.
@@ -1165,6 +1167,194 @@ Run: `npm test && npm run lint && npm run typecheck && npm run build`
 ```bash
 git add -A
 git commit -m "feat: add password reset with a non-enumerable response"
+```
+
+### Correction after review — steps 8 to 13
+
+The review of `f6ed34f` found two Critical defects, both originating in the
+steps above rather than in the implementation. **Steps 1–7 as written produce a
+password reset that cannot succeed and a set-password form with no gate.** The
+following steps close both. They are written as an amendment rather than a
+rewrite so the failure and its cause stay legible.
+
+**What was wrong:**
+
+1. **Nothing exchanged the recovery code.** GoTrue appends `?code=<uuid>` to the
+   redirect target; only `app/auth/callback/route.ts` calls
+   `exchangeCodeForSession`, and `/mot-de-passe/nouveau` is neither that route
+   nor covered by the middleware matcher. A member following a valid, unused
+   link arrived with no session and was told the link was invalid. Every reset
+   would have failed this way, in production, silently — and the person who
+   could report it is by definition the one who cannot log in.
+2. **`setNewPassword` had no recovery gate.** Any signed-in member — or anyone
+   holding a signed-in session, via a shared computer or a stolen cookie —
+   could open `/mot-de-passe/nouveau` and change the password without
+   re-authenticating, locking the owner out.
+3. Separately, the redirect allowlist drops the path whenever the app is reached
+   on a host that is not `site_url`'s. The review established this is a **host**
+   mismatch (`localhost` vs `127.0.0.1`), not the scheme mismatch first
+   reported, and that GoTrue in this CLI version **does** support `/**`
+   wildcards despite the config comment saying *exact*. This also exposes Task
+   5's Google callback, which builds its `redirectTo` from
+   `window.location.origin`.
+
+- [ ] **Step 8: Write the two failing tests first**
+
+Both are the tests that would have caught the Criticals. Add to
+`tests/e2e/password-reset.spec.ts`.
+
+The first drives a **complete** reset and then proves the new password works.
+Read the message from Mailpit's API (`http://127.0.0.1:54324/api/v1/messages`,
+then `/api/v1/message/<id>`) and follow the link it actually contains — do not
+construct the URL yourself, or the test will pass against a link no member ever
+receives.
+
+```ts
+test('a member can complete a reset and sign in with the new password', async ({ page }) => {
+  // request a reset for KNOWN, read the link out of Mailpit, follow it,
+  // fill both password fields, submit, then sign in at /connexion with the
+  // NEW password and assert the session is real.
+})
+```
+
+The second proves the gate:
+
+```ts
+test('a normally signed-in member cannot change their password without a reset link', async ({ page }) => {
+  // sign in with the ordinary password, go straight to /mot-de-passe/nouveau,
+  // submit a new password, expect the invalid-link message, then assert the
+  // ORIGINAL password still signs in.
+})
+```
+
+The final assertion is the point. Asserting only that an error appeared would
+pass even if the password had been changed.
+
+- [ ] **Step 9: Run them and confirm they fail**
+
+Run: `npm run test:e2e -- tests/e2e/password-reset.spec.ts`
+Expected: both FAIL — the first because no session is established, the second
+because the password is changed successfully.
+
+- [ ] **Step 10: Route recovery through the callback**
+
+Create `lib/recovery.ts`, so the route handler and the server action share one
+definition instead of two string literals drifting apart:
+
+```ts
+export const RECOVERY_DESTINATION = '/mot-de-passe/nouveau'
+export const RECOVERY_COOKIE = 'recuperation'
+export const RECOVERY_COOKIE_PATH = '/mot-de-passe'
+export const RECOVERY_COOKIE_MAX_AGE = 900 // 15 minutes
+```
+
+In `app/(public)/mot-de-passe/actions.ts`, send the reset through the callback:
+
+```ts
+redirectTo: `${origin}/auth/callback?next=${RECOVERY_DESTINATION}`,
+```
+
+In `app/auth/callback/route.ts`, handle the recovery case **before**
+`destinationFor`:
+
+```ts
+const isRecovery = searchParams.get('next') === RECOVERY_DESTINATION
+// ... after the exchange and the getUser() check:
+if (isRecovery) {
+  const response = NextResponse.redirect(`${origin}${RECOVERY_DESTINATION}`)
+  response.cookies.set(RECOVERY_COOKIE, '1', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: RECOVERY_COOKIE_PATH,
+    maxAge: RECOVERY_COOKIE_MAX_AGE,
+  })
+  return response
+}
+```
+
+Two things about this, both deliberate:
+
+- **`next` is compared against a constant, never used as a redirect target.**
+  The redirect goes to `RECOVERY_DESTINATION`, a literal. Redirecting to
+  whatever `next` contains would be an open redirect on a URL that arrives by
+  email, which is the ideal delivery vehicle for one.
+- **Recovery bypasses `destinationFor` on purpose.** A pending or suspended
+  member must still be able to reset their password; routing them through
+  `/compte/en-attente` would strand them. Resetting a password is not access.
+
+When the exchange fails during recovery, redirect to `/connexion?erreur=lien`
+with a message about the reset link, not `erreur=oauth` — telling someone whose
+link expired that "la connexion avec Google a échoué" sends them to debug the
+wrong thing.
+
+- [ ] **Step 11: Gate `setNewPassword`**
+
+```ts
+const invalid = {
+  error: "Ce lien de réinitialisation n'est plus valide. Demandez-en un nouveau.",
+}
+
+const cookieStore = await cookies()
+if (cookieStore.get(RECOVERY_COOKIE)?.value !== '1') return invalid
+
+const supabase = await createServerClient()
+const { data: { user } } = await supabase.auth.getUser()
+if (!user) return invalid
+
+const { error } = await supabase.auth.updateUser({ password })
+if (error) return invalid
+
+cookieStore.set(RECOVERY_COOKIE, '', { path: RECOVERY_COOKIE_PATH, maxAge: 0 })
+await supabase.auth.signOut()
+redirect('/connexion?reinitialise=1')
+```
+
+Both conditions are required: the cookie proves a recovery link was followed,
+the session proves it was valid. Neither alone is sufficient — the cookie
+without a session cannot call `updateUser`, and a session without the cookie is
+the ordinary signed-in member this gate exists to stop.
+
+Clear the cookie and **sign out** on success. Signing out ends the recovery
+session and forces one real login with the new password, which is also the
+member's own confirmation that it worked. `redirect()` throws, so it must come
+after both.
+
+- [ ] **Step 12: Fix the redirect allowlist**
+
+In `supabase/config.toml`:
+
+```toml
+additional_redirect_urls = ["http://127.0.0.1:3000/**", "http://localhost:3000/**"]
+```
+
+The existing `https://127.0.0.1:3000` entry is dead — nothing serves the local
+app over TLS — and its presence is what made the truncation look like a scheme
+problem. Wildcards are supported here; the neighbouring comment saying *exact*
+is wrong, which the review verified empirically three ways.
+
+Then `npx supabase stop && npx supabase start`. A `db reset` does not reload
+auth configuration.
+
+In `docs/HANDOFF.md`, state that the hosted project needs the production URL in
+its **Redirect URLs** allowlist covering both `/auth/callback` and the reset
+path, and that **Google sign-in and password reset both silently fail without
+it** — the path is dropped, the code is never exchanged, and the member lands
+on the home page as an anonymous visitor with no error anywhere.
+
+- [ ] **Step 13: Verify and commit**
+
+Run `npm run test:e2e -- tests/e2e/password-reset.spec.ts`, then the full
+`npx supabase db reset && npm run test:e2e`, then
+`npm test && npm run lint && npm run typecheck && npm run build`.
+
+Confirm by hand at Mailpit that the link in the message now points at
+`/auth/callback?next=/mot-de-passe/nouveau` with the path intact, and record
+the exact URL.
+
+```bash
+git add -A
+git commit -m "fix: exchange the recovery code and gate the set-password form"
 ```
 
 ---
