@@ -677,11 +677,26 @@ In `next.config.ts`'s `redirects()`:
 
 ```ts
 export const config = {
-  matcher: ['/admin/:path*', '/compte/:path*', '/inscription/complement'],
+  matcher: ['/admin/:path*', '/compte/:path*', '/inscription/complement', '/connexion'],
 }
 ```
 
-`/connexion`, `/inscription`, and the password-reset routes stay public — a signed-out visitor must be able to reach them.
+`/inscription` and the password-reset routes stay public — a signed-out visitor must be able to reach them.
+
+`/connexion` is matched, but only so an **already-authenticated** visitor can be redirected away from it; a signed-out visitor must still reach it normally:
+
+```ts
+if (request.nextUrl.pathname === '/connexion') {
+  if (!user) return response
+  // Home rather than /admin/articles: middleware cannot tell a publisher
+  // from a plain member without a query per request, and sending a member
+  // to the admin would bounce them straight off the gate into
+  // "Accès réservé". The header nav gets publishers to /admin in one click.
+  const url = request.nextUrl.clone()
+  url.pathname = '/'
+  return NextResponse.redirect(url)
+}
+```
 
 - [ ] **Step 8: Update the e2e specs**
 
