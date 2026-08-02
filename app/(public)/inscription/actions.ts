@@ -1,8 +1,10 @@
 'use server'
 
 import { redirect } from 'next/navigation'
+import { after } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { notifyAdminsOfSignup } from '@/lib/notify-admins'
+import { destinationFor, getAuthContext } from '@/lib/auth-status'
 
 export async function signUp(formData: FormData) {
   const supabase = await createServerClient()
@@ -32,6 +34,19 @@ export async function completeProfile(formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/connexion')
 
+  // The page-level gate (complement/page.tsx) keeps an already-approved
+  // member from ever seeing this form, but that gate never runs for a
+  // direct POST to this server action. Without this check, an approved
+  // member resubmitting it would re-run the update and — now that this
+  // action has an outbound side effect — fire a spurious admin
+  // notification too. Mirrors the page's own gate exactly, so a member
+  // still mid-signup (destination === this page) is the only one let
+  // through.
+  const destination = destinationFor(await getAuthContext(supabase, user))
+  if (destination !== '/inscription/complement') {
+    redirect(destination ?? '/')
+  }
+
   const displayName = String(formData.get('displayName') ?? '').trim()
   const message = String(formData.get('message') ?? '').trim()
 
@@ -46,9 +61,14 @@ export async function completeProfile(formData: FormData) {
   if (error) return { error: "L'enregistrement a échoué." }
 
   // Notify on completion, not on signUp: a half-finished registration has
-  // no name and is not yet actionable. Best-effort — must never break the
-  // signup a member is actively completing.
-  await notifyAdminsOfSignup()
+  // no name and is not yet actionable. Scheduled with after() rather than
+  // awaited: Resend's SDK calls fetch with no AbortSignal and no timeout,
+  // and the send loop is sequential, so awaiting it here would mean a
+  // hung Resend call turns into the applicant's own request hanging (and
+  // potentially a 504) after their profile has already been written.
+  // after() runs it once the response is on its way, so it can never
+  // affect what the applicant sees.
+  after(() => notifyAdminsOfSignup())
 
   redirect('/compte/en-attente')
 }

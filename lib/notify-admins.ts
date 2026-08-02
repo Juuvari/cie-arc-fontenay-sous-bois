@@ -47,16 +47,33 @@ export async function notifyAdminsOfSignup(): Promise<void> {
     // silent — the pending count in the admin nav is the reliable channel.
     if (!claimed || claimed.length === 0) return
 
-    const { count: pending } = await supabase
+    // The claim above is already burned for this bucket, so a failure from
+    // here on costs a silent fifteen-minute window rather than reopening
+    // the flood — but that only holds if a failed read here does not go on
+    // to send anyway. Sending "0 demande(s)" because the count query failed
+    // would be actively misleading, and nothing corrects it until the next
+    // bucket. Bail instead, same as the claim and the user-list errors
+    // already do.
+    const { count: pending, error: pendingError } = await supabase
       .from('profiles')
       .select('id', { count: 'exact', head: true })
       .eq('status', 'pending')
 
-    const { data: admins } = await supabase
+    if (pendingError) {
+      console.error('notifyAdminsOfSignup failed to read pending count:', pendingError.message)
+      return
+    }
+
+    const { data: admins, error: adminsError } = await supabase
       .from('profiles')
       .select('id')
       .eq('role', 'admin')
       .eq('status', 'approved')
+
+    if (adminsError) {
+      console.error('notifyAdminsOfSignup failed to read admins:', adminsError.message)
+      return
+    }
 
     if (!admins?.length) return
 
