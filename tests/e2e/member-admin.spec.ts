@@ -120,6 +120,41 @@ test.describe('as the club admin', () => {
     expect(error).not.toBeNull()
   })
 
+  test('refusing the LAST pending applicant still reports what happened', async ({ page }) => {
+    // The empty-list branch used to be an early return placed above the
+    // status and error lines, so refusing the only pending applicant
+    // unmounted the very message the action had just set. The admin saw
+    // "Aucune demande en attente." and nothing else. It matters most on
+    // failure: deleteMember suspends before it deletes, so a failed delete
+    // still empties the list, and the "suspendu mais pas supprimé" warning
+    // would vanish with it — leaving the applicant in limbo and the admin
+    // believing the refusal completed.
+    //
+    // Made deterministic by clearing every other pending applicant first:
+    // this assertion only means anything when the list genuinely empties.
+    const { data: others } = await admin
+      .from('profiles')
+      .select('id')
+      .eq('status', 'pending')
+    for (const other of others ?? []) {
+      await admin.auth.admin.deleteUser(other.id)
+    }
+
+    const name = 'Dernier Postulant'
+    const id = await mk(`mgmt-dernier-${Date.now()}@example.test`, 'pending', 'member', name)
+
+    await page.goto('/admin/membres')
+    const card = page.getByRole('article').filter({ hasText: name })
+    await card.getByRole('button', { name: 'Refuser' }).click()
+    await card.getByRole('button', { name: 'Confirmer' }).click()
+
+    await expect(page.getByRole('status').filter({ hasText: /refusée/i })).toBeVisible()
+    await expect(page.getByText('Aucune demande en attente.')).toBeVisible()
+
+    const { data } = await admin.auth.admin.getUserById(id)
+    expect(data?.user ?? null).toBeNull()
+  })
+
   test('suspending then reinstating a member round-trips through the database', async ({ page }) => {
     const name = 'Rondelle Test'
     await mk(`mgmt-roundtrip-${Date.now()}@example.test`, 'approved', 'member', name)
@@ -128,11 +163,20 @@ test.describe('as the club admin', () => {
     const row = page.getByRole('row').filter({ hasText: name })
     await expect(row).toContainText('actif')
 
+    // Wait for the row itself to change rather than reloading straight after
+    // the click. click() resolves when the event dispatches, not when the
+    // server action commits, so an immediate reload races the write — this
+    // test failed 3 times in 9 runs that way. The action calls
+    // revalidatePath, so the row updates in place; toContainText retries
+    // until it does.
     await row.getByRole('button', { name: 'Suspendre' }).click()
-    await page.reload()
-    await expect(page.getByRole('row').filter({ hasText: name })).toContainText('suspendu')
+    await expect(row).toContainText('suspendu')
 
-    await page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: 'Réintégrer' }).click()
+    await row.getByRole('button', { name: 'Réintégrer' }).click()
+    await expect(row).toContainText('actif')
+
+    // Only now reload, to prove the round-trip is in the database and not
+    // merely in the rendered payload.
     await page.reload()
     await expect(page.getByRole('row').filter({ hasText: name })).toContainText('actif')
   })
@@ -184,6 +228,11 @@ test.describe('the delete action itself, invoked directly rather than through th
     const victimId = await mk(`mgmt-victim-${Date.now()}@example.test`, 'pending', 'member', victimName)
     const authorEmail = `mgmt-attacker-${Date.now()}@example.test`
     const authorId = await createPublisher(authorEmail, PASSWORD)
+    // Registered for teardown at creation time, not after the assertions.
+    // Cleanup placed at the end of the test never runs on a failing run —
+    // observed leaving a live approved author account behind during a
+    // negative control.
+    created.push(authorId)
 
     // As the real admin, refuse the decoy applicant through the UI — the
     // instrumented fetch() captures the exact Next-Action id this build
@@ -243,7 +292,14 @@ test.describe('the delete action itself, invoked directly rather than through th
     // The database's own refusal, not a client-side wall: assert_admin()
     // inside suspend_member (which deleteMember calls first) is what stops
     // this, and its French message is what comes back over the wire.
-    expect(attack.text).toContain('réservée aux administrateurs')
+    //
+    // Matched in full, deliberately. A substring like "réservée aux
+    // administrateurs" also appears in the page's own forbidden copy
+    // ("Cette section est réservée aux administrateurs de la compagnie"),
+    // which revalidatePath puts into this same response — so the loose form
+    // passed even under a sabotaged build where the victim was genuinely
+    // deleted. It proved nothing.
+    expect(attack.text).toContain('Action réservée aux administrateurs.')
 
     // The assertion that matters: the victim's auth user still exists.
     // Asserting only that an error came back would not catch a regression
@@ -252,8 +308,6 @@ test.describe('the delete action itself, invoked directly rather than through th
     expect(victimLookup.data?.user).toBeTruthy()
     expect(victimLookup.error).toBeNull()
 
-    await admin.auth.admin.deleteUser(victimId)
-    await deletePublisher(authorId)
   })
 })
 

@@ -46,10 +46,15 @@ export function PendingRequestCard({ requests }: { requests: MemberRow[] }) {
     })
   }
 
-  if (requests.length === 0) {
-    return <p className="text-secondaire">Aucune demande en attente.</p>
-  }
-
+  // The empty-list message is rendered *below* the status and error lines,
+  // never as an early return above them. Refusing the last pending applicant
+  // empties the list, so an early return would unmount the very message the
+  // action just set — defeating the reason this component holds the message
+  // at list level at all. It matters most in the failure case: deleteMember
+  // suspends before it deletes, so a failed delete still removes the row from
+  // `requests`, and swallowing the message there would leave the admin
+  // reading "Aucune demande en attente." while the applicant sits suspended
+  // but not deleted.
   return (
     <div className="flex flex-col gap-4">
       {error && (
@@ -61,6 +66,10 @@ export function PendingRequestCard({ requests }: { requests: MemberRow[] }) {
         <p role="status" className="text-sm text-sauge">
           {status}
         </p>
+      )}
+
+      {requests.length === 0 && (
+        <p className="text-secondaire">Aucune demande en attente.</p>
       )}
 
       {requests.map((member) => (
