@@ -1,7 +1,8 @@
 'use client'
 
 import { useActionState } from 'react'
-import { signIn } from '../actions'
+import Link from 'next/link'
+import { signIn } from './actions'
 
 const initialState: { error?: string } = {}
 
@@ -53,6 +54,15 @@ export default function LoginPage() {
           {pending ? 'Connexion…' : 'Se connecter'}
         </button>
       </form>
+
+      <div className="mt-6 flex flex-col gap-2 text-sm">
+        <Link href="/inscription" className="text-secondaire hover:text-sauge">
+          Pas encore de compte ? Demander un accès
+        </Link>
+        <Link href="/mot-de-passe/reinitialisation" className="text-secondaire hover:text-sauge">
+          Mot de passe oublié ?
+        </Link>
+      </div>
     </div>
   )
 }

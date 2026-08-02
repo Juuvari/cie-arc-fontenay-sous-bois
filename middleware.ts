@@ -5,17 +5,9 @@ export async function middleware(request: NextRequest) {
   const { response, user } = await updateSession(request)
   const { pathname } = request.nextUrl
 
-  const isLoginPage = pathname === '/admin/login'
-
-  if (pathname.startsWith('/admin') && !isLoginPage && !user) {
+  if (pathname.startsWith('/admin') && !user) {
     const url = request.nextUrl.clone()
-    url.pathname = '/admin/login'
-    return NextResponse.redirect(url)
-  }
-
-  if (isLoginPage && user) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/admin/articles'
+    url.pathname = '/connexion'
     return NextResponse.redirect(url)
   }
 
@@ -23,5 +15,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*'],
+  matcher: ['/admin/:path*', '/compte/:path*', '/inscription/complement'],
 }

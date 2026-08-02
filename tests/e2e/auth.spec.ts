@@ -22,17 +22,22 @@ test.afterAll(async () => {
 
 test('the admin is unreachable when logged out', async ({ page }) => {
   await page.goto('/admin')
-  await expect(page).toHaveURL(/\/admin\/login/)
+  await expect(page).toHaveURL(/\/connexion/)
   await expect(page.getByRole('heading', { name: /connexion/i })).toBeVisible()
 })
 
 test('the admin article list is unreachable when logged out', async ({ page }) => {
   await page.goto('/admin/articles')
-  await expect(page).toHaveURL(/\/admin\/login/)
+  await expect(page).toHaveURL(/\/connexion/)
+})
+
+test('the old admin login path redirects to the shared login', async ({ page }) => {
+  await page.goto('/admin/login')
+  await expect(page).toHaveURL(/\/connexion$/)
 })
 
 test('a publisher can sign in and reach the admin', async ({ page }) => {
-  await page.goto('/admin/login')
+  await page.goto('/connexion')
   await page.getByLabel('Adresse e-mail').fill(EMAIL)
   await page.getByLabel('Mot de passe').fill(PASSWORD)
   await page.getByRole('button', { name: 'Se connecter' }).click()
@@ -42,7 +47,7 @@ test('a publisher can sign in and reach the admin', async ({ page }) => {
 })
 
 test('a suspended author cannot reach the admin', async ({ page }) => {
-  await page.goto('/admin/login')
+  await page.goto('/connexion')
   await page.getByLabel('Adresse e-mail').fill(SUSPENDED_EMAIL)
   await page.getByLabel('Mot de passe').fill(SUSPENDED_PASSWORD)
   await page.getByRole('button', { name: 'Se connecter' }).click()
@@ -57,7 +62,7 @@ test('a suspended author cannot reach the admin', async ({ page }) => {
 })
 
 test('wrong credentials show an error and do not sign in', async ({ page }) => {
-  await page.goto('/admin/login')
+  await page.goto('/connexion')
   await page.getByLabel('Adresse e-mail').fill(EMAIL)
   await page.getByLabel('Mot de passe').fill('mauvais-mot-de-passe')
   await page.getByRole('button', { name: 'Se connecter' }).click()
@@ -69,19 +74,19 @@ test('wrong credentials show an error and do not sign in', async ({ page }) => {
   // renders inside <form>, so scoping there disambiguates without touching
   // what the assertion checks.
   await expect(page.locator('form').getByRole('alert')).toContainText(/identifiants/i)
-  await expect(page).toHaveURL(/\/admin\/login/)
+  await expect(page).toHaveURL(/\/connexion/)
 })
 
 test('a signed-in publisher can sign out', async ({ page }) => {
-  await page.goto('/admin/login')
+  await page.goto('/connexion')
   await page.getByLabel('Adresse e-mail').fill(EMAIL)
   await page.getByLabel('Mot de passe').fill(PASSWORD)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page).toHaveURL(/\/admin\/articles/)
 
   await page.getByRole('button', { name: 'Déconnexion' }).click()
-  await expect(page).toHaveURL(/\/admin\/login/)
+  await expect(page).toHaveURL(/\/connexion/)
 
   await page.goto('/admin/articles')
-  await expect(page).toHaveURL(/\/admin\/login/)
+  await expect(page).toHaveURL(/\/connexion/)
 })

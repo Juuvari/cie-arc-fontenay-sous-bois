@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { createServerClient } from '@/lib/supabase/server'
 import { AdminNav } from '@/components/admin/AdminNav'
-import { signOut } from './actions'
+import { signOut } from '@/app/(public)/connexion/actions'
 
 export const metadata = { title: 'Administration', robots: { index: false } }
 

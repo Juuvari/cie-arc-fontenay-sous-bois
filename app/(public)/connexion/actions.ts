@@ -24,5 +24,5 @@ export async function signOut() {
   const supabase = await createServerClient()
   await supabase.auth.signOut()
   revalidatePath('/admin', 'layout')
-  redirect('/admin/login')
+  redirect('/connexion')
 }

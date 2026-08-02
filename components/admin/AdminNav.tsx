@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { signOut } from '@/app/admin/actions'
+import { signOut } from '@/app/(public)/connexion/actions'
 
 export function AdminNav({ displayName }: { displayName: string }) {
   return (
