@@ -1473,6 +1473,61 @@ Then run the full verification from step 13 and commit.
 
 `email` lives on `auth.users`, not `profiles`, so `listMembers` reads it with the service-role client — the same privileged path the contact rate limiter uses. It stays server-only.
 
+### Correction before dispatch — this screen is admin-only, and nothing yet enforces that
+
+`app/admin/layout.tsx` gates on **`is_publisher()`**, which is `role in ('author','admin')`. It is not an admin gate. Every page under `/admin` inherits only that.
+
+So the screen as specified below would let an **author** open `/admin/membres` and read, through the service-role client, every member's email address and every applicant's introduction — bypassing the column grants and row policies Task 1 built, because the service role bypasses RLS by definition. The actions would refuse (each RPC calls `assert_admin()`), so nothing could be *changed*; but the read is the privacy problem, and this club's records are real people's contact details.
+
+The fix is not to check `is_admin()` in the page. Pages get added, and the next one to call `listMembers` will not remember. **The check belongs inside `listMembers`, on the caller's own session, in the same function that reaches for the privileged client:**
+
+```ts
+export async function listMembers(): Promise<{
+  pending: MemberRow[]
+  members: MemberRow[]
+  forbidden: boolean
+  unavailable: boolean
+}> {
+  const empty = { pending: [], members: [] }
+
+  // The caller's session, not the service role: is_admin() is the single
+  // definition of "admin" and this must never drift from it. Checked here
+  // rather than in the page because the privileged client is created here —
+  // authorisation and privilege belong in the same place, or a future page
+  // gets the second without the first.
+  const caller = await createServerClient()
+  const { data: isAdmin } = await caller.rpc('is_admin')
+  if (!isAdmin) return { ...empty, forbidden: true, unavailable: false }
+
+  // ...only now the service-role client
+}
+```
+
+Fails closed: an RPC error yields `data` null, which is falsy, which forbids.
+
+The page renders "Cette section est réservée aux administrateurs de la compagnie." for `forbidden`, distinct from the `unavailable` message. `AdminNav` shows the `Membres` link only to admins — an author should not be shown a door that refuses them.
+
+**Add this test to step 1.** It is the one that would have caught the defect:
+
+```ts
+test('an author who is not an admin cannot read the member list', async ({ page }) => {
+  // Sign in as a publisher created with createPublisher() from ./fixtures
+  // (role 'author', status 'approved'), then go to /admin/membres.
+  // Expect the reserved-to-admins message, and assert the page does NOT
+  // contain any member's email address — that is the actual leak.
+})
+```
+
+Asserting only that the refusal message appears is not enough; assert the email is absent.
+
+### Two smaller corrections to the steps below
+
+**`deleteMember` must report the state it actually left behind.** It suspends first (inheriting `assert_admin` and the last-admin guard), then deletes the auth user. If the delete fails, the person is left *suspended*, not deleted, and the plain "La suppression a échoué." hides that. Say so: "La suppression a échoué. Le compte a été suspendu mais n'a pas été supprimé." An admin who thinks a refusal deleted a pending applicant will not look again.
+
+**Step 1's second test depends on the first one having run.** It asserts `Membres (1)` after adding one pending account, which only holds if the earlier test already approved the other one. That is exactly the non-idempotency that has misdiagnosed three problems in this project. Make it self-contained: count the pending profiles with the service-role client at that moment and assert the badge matches that number.
+
+Also give each role `<select>` an accessible name including the member — `aria-label={`Rôle de ${displayName}`}` — rather than a bare "Rôle" repeated on every row, and have the test match it by regex within the row.
+
 - [ ] **Step 1: Write the failing e2e**
 
 Create `tests/e2e/member-admin.spec.ts`:
