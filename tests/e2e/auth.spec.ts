@@ -36,6 +36,24 @@ test('the old admin login path redirects to the shared login', async ({ page }) 
   await expect(page).toHaveURL(/\/connexion$/)
 })
 
+test('a signed-out visitor reaches /connexion and sees the form', async ({ page }) => {
+  await page.goto('/connexion')
+  await expect(page).toHaveURL(/\/connexion$/)
+  await expect(page.getByRole('heading', { name: /connexion/i })).toBeVisible()
+  await expect(page.getByLabel('Adresse e-mail')).toBeVisible()
+})
+
+test('a signed-in user visiting /connexion is sent home', async ({ page }) => {
+  await page.goto('/connexion')
+  await page.getByLabel('Adresse e-mail').fill(EMAIL)
+  await page.getByLabel('Mot de passe').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await expect(page).toHaveURL(/\/admin\/articles/)
+
+  await page.goto('/connexion')
+  await expect(page).toHaveURL(/^[^?]*\/$/)
+})
+
 test('a publisher can sign in and reach the admin', async ({ page }) => {
   await page.goto('/connexion')
   await page.getByLabel('Adresse e-mail').fill(EMAIL)
