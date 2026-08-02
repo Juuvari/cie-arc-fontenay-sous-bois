@@ -1771,6 +1771,97 @@ git add -A
 git commit -m "feat: add the member management screen"
 ```
 
+### Correction after review — steps 8 to 13
+
+An opus review of `1499cfa` attacked the authorisation architecture — invoking
+all five server actions directly from author and pending sessions, and calling
+the RPCs from PostgREST with the anon key — and it held everywhere. What it
+found instead were a one-click irreversible deletion, an ungated privileged
+function, and no coverage on the most dangerous action. Most of these trace to
+the steps above.
+
+**Record this first, because it justifies the whole design.** Under the
+sabotaged build of the negative control, a *pending* member's response body
+contained every member's email address while the screen visibly rendered only
+"Accès réservé". Next renders a page in parallel with its layout, so
+`app/admin/layout.tsx`'s early return **is not a data barrier — it only hides
+pixels.** Gating inside `listMembers`, beside the privileged client, is the only
+thing standing between an author and this club's contact list. Never move that
+check up into a layout or a page.
+
+- [ ] **Step 8: Confirm before any deletion, not just the one labelled "Supprimer"**
+
+`components/admin/PendingRequestCard.tsx` — `Refuser` calls `deleteMember`
+directly. It destroys a real applicant's account and their written introduction,
+irrecoverably, on one click, with no confirmation, no naming of the person, and
+no success message — sitting beside `Approuver` in the same row. `MemberTable`
+has the full confirm-and-warn flow for the identical operation.
+
+The requirement was always about the operation, not the button label. Give
+`Refuser` the same confirmation, naming the applicant, and a status message
+afterwards.
+
+- [ ] **Step 9: Gate `countPending`, and fix its docstring**
+
+`lib/members.ts` — `countPending()` creates the service-role client with no
+`is_admin()` check. Not exploitable today (it is not a server action, appears in
+no client chunk, and its one caller gates on `is_admin` first), but it is
+exactly the privilege-without-authorisation split this task was corrected to
+prevent, and the docstring **argues for leaving it that way** while also naming
+the wrong call site. Add the same check `listMembers` uses, and rewrite the
+comment to describe what the code does.
+
+- [ ] **Step 10: Test the destructive path**
+
+`deleteMember`, `suspend` and `reinstate` have no coverage at all. The action
+that reaches `auth.admin.deleteUser` and cascades a person out of the database
+is the one nothing guards against regression: a refactor dropping the
+`guard.error` early return, or reordering the guard after the privileged client,
+leaves every existing test green while handing an author the ability to delete
+members.
+
+Add: refusing a pending applicant really removes the auth user; suspend then
+reinstate round-trips; and **an author invoking `deleteMember` cannot delete
+anyone** — assert the victim's auth user still exists afterwards, not merely
+that an error came back.
+
+- [ ] **Step 11: Put a floor on what the screen will print**
+
+`app/admin/membres/actions.ts` returns `error.message` unconditionally, so any
+internal database error renders verbatim in a `role="alert"`. The review got
+`invalid input syntax for type uuid: "{"a":1}"` onto the page.
+
+"Surface the database's French messages" was the right instruction and I stated
+it too broadly. The refusals carry known SQLSTATEs — `insufficient_privilege`,
+`no_data_found`, `check_violation` (see `0005`). Surface the message for those;
+everything else becomes "L'action a échoué. Réessayez ou contactez un autre
+administrateur." Raw provider text does not belong in front of a club volunteer.
+
+- [ ] **Step 12: Stop `listUsers` failing silently**
+
+`lib/members.ts` discards the error from `supabase.auth.admin.listUsers()`. If
+GoTrue's admin API fails, every member renders with a blank email while the page
+looks healthy — the same failure the `unavailable` branch exists to prevent, one
+level down. Treat it as `unavailable`.
+
+The 50-per-page default is documented but not handled. A *Compagnie d'Arc* will
+pass 51 members: page through the results rather than truncating, or the members
+past the first page silently show no email at all.
+
+- [ ] **Step 13: Two smaller things, then verify and commit**
+
+An admin can delete their own account (correctly — someone leaving the club
+should not need another admin), but the confirmation reads in the third person
+and gives no signal the target is you. Say so plainly when `member.id` is the
+current user.
+
+And `tests/e2e/member-admin.spec.ts`'s author test asserts on rendered text,
+which cannot see data sitting in the flight payload — the exact shape the
+sabotaged build exhibited. Assert against the response body from
+`page.request.get('/admin/membres')`, and the `RSC: 1` variant.
+
+Then the full verification from step 7 and one commit.
+
 ---
 
 ## Task 8: Signup notification
