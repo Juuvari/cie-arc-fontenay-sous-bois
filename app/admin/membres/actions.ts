@@ -4,6 +4,27 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@supabase/supabase-js'
 import { createServerClient } from '@/lib/supabase/server'
 
+// The database raises French messages for refusals (not an admin, last
+// admin, unknown role, member not found), each with one of these three
+// SQLSTATEs (see supabase/migrations/0005_member_admin_functions.sql).
+// Surface those verbatim — they are written for the reader. Anything else
+// (a malformed uuid, a constraint we didn't anticipate, a connection error)
+// is a raw provider message that does not belong in front of a club
+// volunteer, so it collapses to one generic sentence instead. This is a
+// floor on what reaches the page, not a second copy of the database's
+// rules — the rules themselves stay in SQL.
+const KNOWN_REFUSAL_SQLSTATES = new Set([
+  '42501', // insufficient_privilege — assert_admin()
+  'P0002', // no_data_found — assert_member_exists()
+  '23514', // check_violation — assert_not_last_admin() / unknown role
+])
+const GENERIC_FAILURE = "L'action a échoué. Réessayez ou contactez un autre administrateur."
+
+function messageFor(error: { code?: string | null; message: string }): string {
+  if (KNOWN_REFUSAL_SQLSTATES.has(error.code ?? '')) return error.message
+  return GENERIC_FAILURE
+}
+
 async function call(
   fn: 'approve_member' | 'suspend_member' | 'reinstate_member',
   args: { target: string },
@@ -20,11 +41,7 @@ async function call(
   const { error } = await supabase.rpc(fn, args)
 
   if (error) {
-    // The database raises French messages for refusals (not an admin, last
-    // admin, unknown role, member not found). Surface them; they are
-    // written for the reader — do not replace them with generic text or a
-    // parallel TypeScript copy of the same rules.
-    return { error: error.message }
+    return { error: messageFor(error) }
   }
 
   revalidatePath('/admin/membres')
@@ -57,7 +74,7 @@ export async function deleteMember(id: string) {
   // action inherits both checks before it ever reaches the privileged
   // client below.
   const guard = await supabase.rpc('suspend_member', { target: id })
-  if (guard.error) return { error: guard.error.message }
+  if (guard.error) return { error: messageFor(guard.error) }
 
   const admin = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

@@ -26,6 +26,31 @@ function adminClient() {
   )
 }
 
+/**
+ * listUsers() paginates and defaults to 50 users per page. A club will pass
+ * that soon, so this pages through every result rather than reading only
+ * the first call — otherwise members past the 50th silently render with no
+ * email at all, with nothing on the page to say why.
+ */
+async function listAllUserEmails(
+  supabase: ReturnType<typeof adminClient>,
+): Promise<{ emailById: Map<string, string>; error: null } | { emailById: null; error: { message: string } }> {
+  const perPage = 200
+  const emailById = new Map<string, string>()
+  let page = 1
+
+  for (;;) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage })
+    if (error) return { emailById: null, error }
+
+    for (const u of data.users) emailById.set(u.id, u.email ?? '')
+    if (data.users.length < perPage) break
+    page += 1
+  }
+
+  return { emailById, error: null }
+}
+
 export async function listMembers(): Promise<{
   pending: MemberRow[]
   members: MemberRow[]
@@ -59,11 +84,14 @@ export async function listMembers(): Promise<{
     return { ...empty, forbidden: false, unavailable: true }
   }
 
-  // listUsers() paginates and defaults to 50 users per page. A single club
-  // will not exceed that soon, but this silently truncates emails past the
-  // first 50 members if it ever does.
-  const { data: users } = await supabase.auth.admin.listUsers()
-  const emailById = new Map(users?.users.map((u) => [u.id, u.email ?? '']) ?? [])
+  const { emailById, error: usersError } = await listAllUserEmails(supabase)
+  if (usersError) {
+    // Silently discarding this would render every member with a blank
+    // email while the page still looks healthy — the exact failure the
+    // `unavailable` branch exists to catch, one level down.
+    console.error('listMembers failed to read auth users:', usersError.message)
+    return { ...empty, forbidden: false, unavailable: true }
+  }
 
   const rows: MemberRow[] = (profiles ?? []).map((p) => ({
     id: p.id,
@@ -85,16 +113,24 @@ export async function listMembers(): Promise<{
 
 /**
  * Just the pending count, for the nav badge. A separate function rather
- * than reusing listMembers() so the admin gate on the badge itself does
- * not depend on the current caller being an admin — every publisher sees
- * the shell that includes AdminNav, but only admins get the Membres link
- * at all, so this must be safe to call to decide *whether* to render that
- * link, before the page-level gate has anything to say. It still goes
- * through the service role, so it stays server-only and is only ever
- * called from app/admin/layout.tsx after is_publisher() has already
- * passed, and only used to size a badge, never to render member data.
+ * than reusing listMembers() because a badge only needs a number, not the
+ * applicants' names, emails and introductions.
+ *
+ * Gated the same way as listMembers, and for the same reason: this reaches
+ * for the service-role client, so the is_admin() check belongs in this
+ * function, beside it — not left to whichever caller happens to invoke it
+ * first. Today's only caller (components/admin/AdminNav.tsx) already
+ * checks is_admin() itself before calling this, but that is the caller's
+ * business, not a substitute for this function's own gate; a second call
+ * site added later without that same care would otherwise get the
+ * privileged read with no check at all. Fails closed: an RPC error or a
+ * falsy result returns 0, same as "no admin, no pending count".
  */
 export async function countPending(): Promise<number> {
+  const caller = await createServerClient()
+  const { data: isAdmin } = await caller.rpc('is_admin')
+  if (!isAdmin) return 0
+
   const supabase = adminClient()
   const { count, error } = await supabase
     .from('profiles')

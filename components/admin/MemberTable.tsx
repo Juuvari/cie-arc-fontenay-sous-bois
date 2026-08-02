@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import type { MemberRow } from '@/lib/members'
 import { setRole, suspend, reinstate, deleteMember } from '@/app/admin/membres/actions'
+import { createBrowserClient } from '@/lib/supabase/client'
 
 const ROLE_LABELS: Record<MemberRow['role'], string> = {
   member: 'membre',
@@ -28,6 +29,25 @@ export function MemberTable({ members }: { members: MemberRow[] }) {
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+
+  // Read from the browser's own session (anon key, client-side only) —
+  // this is not an authorisation check, only which row's confirmation
+  // copy to render in the first person. An admin deleting their own
+  // account is allowed (someone leaving the club should not need another
+  // admin), but the confirmation must say so plainly rather than reading
+  // as if it were about a third person.
+  useEffect(() => {
+    let cancelled = false
+    createBrowserClient()
+      .auth.getUser()
+      .then(({ data }) => {
+        if (!cancelled) setCurrentUserId(data.user?.id ?? null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   function run(action: () => Promise<{ error: string } | void>) {
     setError(null)
@@ -129,7 +149,9 @@ export function MemberTable({ members }: { members: MemberRow[] }) {
                   {confirmingId === member.id ? (
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-xs text-corps">
-                        {`Supprimer définitivement le compte de ${member.displayName} ? Les articles qu'il ou elle a écrits seront conservés mais perdront leur signature.`}
+                        {member.id === currentUserId
+                          ? "Supprimer définitivement votre propre compte ? Les articles que vous avez écrits seront conservés mais perdront leur signature."
+                          : `Supprimer définitivement le compte de ${member.displayName} ? Les articles qu'il ou elle a écrits seront conservés mais perdront leur signature.`}
                       </span>
                       <button
                         type="button"
