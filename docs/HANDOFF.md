@@ -72,7 +72,20 @@ I did not do any of this. It needs accounts and credentials.
      cannot cover — a test that depends on Google's own login page fails for
      reasons unrelated to this code.
 
-3. **Configure custom SMTP, pointing at Resend, before anyone relies on
+3. **Add the production URL to Supabase's Redirect URLs allowlist.** In the
+   dashboard, under Authentication → URL Configuration, add the production
+   domain covering both `/auth/callback` and the reset path (a single
+   `https://<your-domain>/**` entry covers both, since password reset now
+   routes through `/auth/callback` too — see `lib/recovery.ts`). Without this,
+   **Google sign-in and password reset both silently fail**: Supabase's
+   redirect allowlist drops the path and falls back to the bare site URL, the
+   code is never exchanged, and the member lands on the home page as an
+   anonymous visitor with no error anywhere. `supabase/config.toml`'s
+   `additional_redirect_urls` only binds the local stack, so this step has no
+   local equivalent to fall back on — it must be done by hand in the
+   dashboard.
+
+4. **Configure custom SMTP, pointing at Resend, before anyone relies on
    password reset.** Use the domain already verified for the contact form.
    Supabase's built-in email service is rate-limited to a handful of messages
    per hour and sends from a shared domain that spam filters distrust — it is
@@ -82,7 +95,7 @@ I did not do any of this. It needs accounts and credentials.
    would contact them. Do this in the Supabase dashboard, under
    Authentication → SMTP Settings.
 
-4. **Disable signup on the hosted project.** This is the important one.
+5. **Disable signup on the hosted project.** This is the important one.
    `supabase/config.toml` binds **only the local stack** — it does not
    configure the hosted project. In the dashboard, under Authentication →
    Providers, disable signups while leaving email/password sign-in enabled.
@@ -95,7 +108,7 @@ I did not do any of this. It needs accounts and credentials.
    as `member` and cannot publish — the database enforces that independently —
    but you would be accumulating unwanted accounts.
 
-5. **Create publisher accounts** in the dashboard, one per person. The trigger
+6. **Create publisher accounts** in the dashboard, one per person. The trigger
    assigns every new account the `member` role, which cannot publish. Promote
    each one:
 
@@ -107,7 +120,7 @@ I did not do any of this. It needs accounts and credentials.
    sharing one — posts are signed with the author's name, and access can be
    revoked individually.
 
-6. **Deploy to Vercel** and set, for Production and Preview:
+7. **Deploy to Vercel** and set, for Production and Preview:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
    `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_RECIPIENT`,
    `CONTACT_SENDER`, `RATE_LIMIT_SALT`, `NEXT_PUBLIC_SITE_URL`.
@@ -117,10 +130,10 @@ I did not do any of this. It needs accounts and credentials.
 
    `CONTACT_SENDER` must be on a domain verified in Resend, or sending fails.
 
-7. **Point the new domain at Vercel.** Leave the existing domain on Wix until
+8. **Point the new domain at Vercel.** Leave the existing domain on Wix until
    the club has reviewed the new site in production.
 
-8. **Verify in production:** publish a post and see it appear; save a draft and
+9. **Verify in production:** publish a post and see it appear; save a draft and
    confirm it 404s in a private window; upload a gallery photo; submit the
    contact form and confirm it arrives; open the site on a phone.
 

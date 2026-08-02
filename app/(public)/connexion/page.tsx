@@ -9,12 +9,23 @@ import { GoogleButton } from '@/components/auth/GoogleButton'
 const initialState: { error?: string } = {}
 
 // The parameter is attacker-controllable (anyone can link to
-// /connexion?erreur=anything). Only the one value our own callback route
-// sets renders a message — mapping arbitrary values to text would let a
-// crafted link put chosen content on the club's login page.
+// /connexion?erreur=anything). Only the literal values our own callback
+// route sets render a message — mapping arbitrary values to text would let
+// a crafted link put chosen content on the club's login page.
 function OAuthErrorAlert() {
   const searchParams = useSearchParams()
-  if (searchParams.get('erreur') !== 'oauth') return null
+  const erreur = searchParams.get('erreur')
+
+  if (erreur === 'lien') {
+    return (
+      <p role="alert" className="text-sm text-alerte">
+        Ce lien de réinitialisation n&rsquo;est plus valide. Demandez-en un
+        nouveau.
+      </p>
+    )
+  }
+
+  if (erreur !== 'oauth') return null
 
   return (
     <p role="alert" className="text-sm text-alerte">
