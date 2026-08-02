@@ -2030,6 +2030,69 @@ git add -A
 git commit -m "feat: notify admins of pending signups, rate-limited"
 ```
 
+### Correction after review — steps 8 to 11
+
+An opus review of `4cb0f21` proved the atomic claim genuinely atomic — 25
+parallel calls produced exactly one row and one send round — and confirmed the
+grants, the approved-admins-only filter, the per-admin loop, and the failure
+isolation for every error path it could force. Two Majors remain, both mine.
+
+- [ ] **Step 8: Get the send out of the applicant's request**
+
+Step 4 said `await notifyAdminsOfSignup()` before the redirect. Every *error*
+path is handled; **latency is not.** Resend's SDK calls `fetch` with no
+`AbortSignal` and no timeout, and the loop is sequential — so if the API hangs
+rather than fails, four admins mean four hung round-trips, the function burns
+its serverless budget, and the applicant gets a 504 **after their profile was
+already written**. In the healthy case they simply wait on N API calls for an
+email that is not for them.
+
+Schedule it with `after()` from `next/server`, which this Next version
+documents for exactly this — side effects that should not block the response,
+explicitly valid in Server Functions. One line, and the failure mode goes away.
+
+- [ ] **Step 9: Commit coverage for the send path**
+
+The only test added asserts anon cannot select the log table. Nothing exercises
+the bucket claim, the approved-admin filter, the recipient list, the loop, or
+the subject.
+
+"Resend cannot be observed locally" is true and was correctly reported rather
+than faked — but it does not follow that the path is untestable. `vi.mock` on
+`resend` drives the **real** function against the **real** local database with
+no change to production code. Assert: one `send` per approved admin; `to` is a
+string, not an array; the recipient set equals exactly the approved admins,
+with **a pending admin, a suspended admin and an approved author seeded as
+negative controls** — those are what catch a filter regression; `from` comes
+from `CONTACT_SENDER`; and a second call in the same bucket sends nothing.
+
+Without this, an edit that flips `.eq('status','approved')` or collapses the
+loop into a shared `to:` — putting every administrator's address in every other
+one's inbox — ships silently.
+
+- [ ] **Step 10: Do not email a count you failed to read**
+
+The pending-count error is discarded, and `pending ?? 0` then sends "0
+demande(s) d'accès en attente". The review reproduced it by failing that one
+request while every other stayed healthy. The claim is already burned, so
+nothing corrects it for fifteen minutes.
+
+Bail when the count errors, as the code already does correctly for the claim
+and the user list. A silent bucket beats a misleading email. Log the `admins`
+query error too — today it fails safe but silently, leaving an operator
+debugging a quiet window with no signal.
+
+- [ ] **Step 11: Gate `completeProfile` on status**
+
+`complement/page.tsx` redirects an already-approved member away, but the server
+action is a directly invokable POST and does not re-check, so an approved
+member re-submitting it triggers a notification. The gap predates this commit;
+what makes it worth closing now is that this change gave that path an outbound
+side effect for the first time. Return early unless the caller's profile is
+still `pending`.
+
+Then the full verification from step 7 and one commit.
+
 ---
 
 ## Self-Review
