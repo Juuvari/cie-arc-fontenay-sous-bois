@@ -1876,6 +1876,35 @@ Then the full verification from step 7 and one commit.
 
 Signup is open to the internet, so a script could create hundreds of pending accounts. Without rate limiting that becomes hundreds of emails to the admins. The notification is therefore aggregating: at most one every fifteen minutes, stating how many requests are waiting.
 
+### Correction before dispatch
+
+**The migration is `0007_signup_notification_log.sql`, not `0006`.** `0006_signup_message_grant.sql` already exists. Applying two `0006`s is not a merge conflict you find later; it is a migration that never runs.
+
+**The rate limit as written loses the race, under precisely the flood it exists to stop.** Counting recent rows and then deciding is check-then-act: at READ COMMITTED, a hundred concurrent signups all see zero recent notifications, and all hundred send. The same mistake as the last-admin guard in Task 2, in a different costume.
+
+Make the claim atomic by giving the table a bucket key and letting the database arbitrate:
+
+```sql
+-- One row per fifteen-minute bucket. The primary key is the rate limit:
+-- a concurrent second caller in the same bucket loses the insert rather
+-- than racing a count, so a flood of signups produces one email per
+-- bucket no matter how many arrive at once.
+create table public.signup_notification_log (
+  bucket timestamptz primary key,
+  sent_at timestamptz not null default now()
+);
+```
+
+The caller computes its bucket, `insert … on conflict (bucket) do nothing`, and sends **only if the insert returned a row**. Claim first, then send: a send failure then costs one silent bucket rather than reopening the flood, and the pending count in the admin nav — always exact — is the reliable channel anyway.
+
+Fifteen-minute buckets mean the wait is 0–15 minutes rather than always 15. That is fine, and more predictable.
+
+**Do not call `listUsers()` directly.** It pages at 50 by default, which is the bug Task 7's review already caught once. `lib/members.ts` now exports `listAllUserEmails()`, which pages properly — reuse it rather than reintroducing the same defect two files away.
+
+**Send to each admin separately, not one message with every admin in `to:`.** A shared `to:` header puts every administrator's address in every other one's inbox. There are two to four of them; the cost is a loop.
+
+Everything below is otherwise correct, including the explicit `grant` and the decision to notify on completion rather than on `signUp`.
+
 - [ ] **Step 1: Write the migration**
 
 `supabase/migrations/0006_signup_notification_log.sql`:
