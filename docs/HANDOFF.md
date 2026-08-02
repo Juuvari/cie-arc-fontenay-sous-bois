@@ -50,7 +50,52 @@ I did not do any of this. It needs accounts and credentials.
    data in the EU. Then `npx supabase link --project-ref <ref>` and
    `npx supabase db push`.
 
-2. **Disable signup on the hosted project.** This is the important one.
+2. **Set up Google sign-in.** The button is already in the code (on
+   `/connexion` and `/inscription`), but it does nothing — clicking it starts
+   an OAuth flow that will fail — until this is done. It cannot be tested
+   locally: it needs a real Google Cloud OAuth client, which needs an account.
+
+   - In [Google Cloud Console](https://console.cloud.google.com/), create a
+     project (or use an existing one), configure the OAuth consent screen,
+     and create an **OAuth 2.0 Client ID** of type "Web application".
+   - Add this **authorised redirect URI**:
+     `https://<project-ref>.supabase.co/auth/v1/callback` — the project ref
+     from step 1. This is Supabase's own callback, not `/auth/callback` in
+     this repo; Supabase exchanges the code with Google and then redirects
+     the browser on to this app's `/auth/callback`.
+   - In the Supabase dashboard, under Authentication → Providers, enable
+     **Google** and paste in the client ID and client secret from the step
+     above.
+   - **Verify by hand once, after deployment:** click "Continuer avec
+     Google" on the live site and confirm it lands on `/inscription/complement`
+     for a new account. This is the one part of sign-in that automated tests
+     cannot cover — a test that depends on Google's own login page fails for
+     reasons unrelated to this code.
+
+3. **Add the production URL to Supabase's Redirect URLs allowlist.** In the
+   dashboard, under Authentication → URL Configuration, add the production
+   domain covering both `/auth/callback` and the reset path (a single
+   `https://<your-domain>/**` entry covers both, since password reset now
+   routes through `/auth/callback` too — see `lib/recovery.ts`). Without this,
+   **Google sign-in and password reset both silently fail**: Supabase's
+   redirect allowlist drops the path and falls back to the bare site URL, the
+   code is never exchanged, and the member lands on the home page as an
+   anonymous visitor with no error anywhere. `supabase/config.toml`'s
+   `additional_redirect_urls` only binds the local stack, so this step has no
+   local equivalent to fall back on — it must be done by hand in the
+   dashboard.
+
+4. **Configure custom SMTP, pointing at Resend, before anyone relies on
+   password reset.** Use the domain already verified for the contact form.
+   Supabase's built-in email service is rate-limited to a handful of messages
+   per hour and sends from a shared domain that spam filters distrust — it is
+   documented as suitable for testing only. A password reset that hits that
+   limit or lands in spam is a feature that looks like it works and does not,
+   and the member has no way to tell you, because the broken thing is how you
+   would contact them. Do this in the Supabase dashboard, under
+   Authentication → SMTP Settings.
+
+5. **Disable signup on the hosted project.** This is the important one.
    `supabase/config.toml` binds **only the local stack** — it does not
    configure the hosted project. In the dashboard, under Authentication →
    Providers, disable signups while leaving email/password sign-in enabled.
@@ -63,7 +108,7 @@ I did not do any of this. It needs accounts and credentials.
    as `member` and cannot publish — the database enforces that independently —
    but you would be accumulating unwanted accounts.
 
-3. **Create publisher accounts** in the dashboard, one per person. The trigger
+6. **Create publisher accounts** in the dashboard, one per person. The trigger
    assigns every new account the `member` role, which cannot publish. Promote
    each one:
 
@@ -75,7 +120,7 @@ I did not do any of this. It needs accounts and credentials.
    sharing one — posts are signed with the author's name, and access can be
    revoked individually.
 
-4. **Deploy to Vercel** and set, for Production and Preview:
+7. **Deploy to Vercel** and set, for Production and Preview:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
    `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_RECIPIENT`,
    `CONTACT_SENDER`, `RATE_LIMIT_SALT`, `NEXT_PUBLIC_SITE_URL`.
@@ -85,10 +130,23 @@ I did not do any of this. It needs accounts and credentials.
 
    `CONTACT_SENDER` must be on a domain verified in Resend, or sending fails.
 
-5. **Point the new domain at Vercel.** Leave the existing domain on Wix until
+   These same two variables also gate the signup notification (`lib/notify-
+   admins.ts`): when either is unset, a new signup still completes normally
+   but no email goes out — nothing breaks, admins just have to check the
+   pending badge instead. Once set, completing a profile sends one email,
+   from `CONTACT_SENDER`, to the address of every `admin`-role account with
+   `status = 'approved'` — each admin gets their own message, not a single
+   message with every admin in `to:`. It is rate-limited to at most one every
+   fifteen minutes (wall-clock buckets, so the wait is 0–15 minutes, not
+   always 15) regardless of how many people sign up in that window; the
+   message states only how many requests are waiting, not who they are. The
+   badge in the admin navigation is unaffected by the rate limit and always
+   shows the exact pending count.
+
+8. **Point the new domain at Vercel.** Leave the existing domain on Wix until
    the club has reviewed the new site in production.
 
-6. **Verify in production:** publish a post and see it appear; save a draft and
+9. **Verify in production:** publish a post and see it appear; save a draft and
    confirm it 404s in a private window; upload a gallery photo; submit the
    contact form and confirm it arrives; open the site on a phone.
 

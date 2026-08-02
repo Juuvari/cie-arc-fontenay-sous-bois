@@ -41,6 +41,8 @@ const nextConfig: NextConfig = {
       { source: '/galerie-photos', destination: '/galerie', permanent: true },
       // Old competition-calendar path, until the calendar sub-project ships.
       { source: '/tirs-traditionnels', destination: '/pratiquer', permanent: true },
+      // Login moved out of /admin now that members can log in too.
+      { source: '/admin/login', destination: '/connexion', permanent: true },
     ]
   },
 };

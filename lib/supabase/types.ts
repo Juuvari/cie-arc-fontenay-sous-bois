@@ -183,31 +183,63 @@ export type Database = {
       }
       profiles: {
         Row: {
+          approved_at: string | null
+          approved_by: string | null
           created_at: string
           display_name: string
           id: string
           role: string
+          signup_message: string | null
+          status: string
         }
         Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
           created_at?: string
           display_name: string
           id: string
           role?: string
+          signup_message?: string | null
+          status?: string
         }
         Update: {
+          approved_at?: string | null
+          approved_by?: string | null
           created_at?: string
           display_name?: string
           id?: string
           role?: string
+          signup_message?: string | null
+          status?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "profiles_approved_by_fkey"
+            columns: ["approved_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      approve_member: { Args: { target: string }; Returns: undefined }
+      assert_admin: { Args: never; Returns: undefined }
+      assert_member_exists: { Args: { target: string }; Returns: undefined }
+      assert_not_last_admin: { Args: { target: string }; Returns: undefined }
+      is_admin: { Args: never; Returns: boolean }
+      is_approved_member: { Args: never; Returns: boolean }
       is_publisher: { Args: never; Returns: boolean }
+      reinstate_member: { Args: { target: string }; Returns: undefined }
+      set_member_role: {
+        Args: { new_role: string; target: string }
+        Returns: undefined
+      }
+      suspend_member: { Args: { target: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never
