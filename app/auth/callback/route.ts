@@ -1,12 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { destinationFor, getAuthContext } from '@/lib/auth-status'
-import {
-  RECOVERY_COOKIE,
-  RECOVERY_COOKIE_MAX_AGE,
-  RECOVERY_COOKIE_PATH,
-  RECOVERY_DESTINATION,
-} from '@/lib/recovery'
+import { RECOVERY_DESTINATION } from '@/lib/recovery'
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl
@@ -35,15 +30,12 @@ export async function GET(request: NextRequest) {
     // must still be able to reset their password. Resetting a password is
     // not access, and routing them through /compte/en-attente would strand
     // them.
-    const response = NextResponse.redirect(`${origin}${RECOVERY_DESTINATION}`)
-    response.cookies.set(RECOVERY_COOKIE, '1', {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: RECOVERY_COOKIE_PATH,
-      maxAge: RECOVERY_COOKIE_MAX_AGE,
-    })
-    return response
+    //
+    // No cookie is set here. setNewPassword gates on this session's own
+    // amr claim (method: 'recovery'), which is bound to the session itself
+    // and expires with it — unlike a cookie, it cannot outlive the session
+    // that earned it or be inherited by a later, unrelated session.
+    return NextResponse.redirect(`${origin}${RECOVERY_DESTINATION}`)
   }
 
   const destination = destinationFor(await getAuthContext(supabase, user))

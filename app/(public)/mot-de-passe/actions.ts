@@ -1,13 +1,9 @@
 'use server'
 
-import { cookies, headers } from 'next/headers'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createServerClient } from '@/lib/supabase/server'
-import {
-  RECOVERY_COOKIE,
-  RECOVERY_COOKIE_PATH,
-  RECOVERY_DESTINATION,
-} from '@/lib/recovery'
+import { RECOVERY_DESTINATION } from '@/lib/recovery'
 
 const NEUTRAL =
   "Si un compte existe avec cette adresse, un e-mail de réinitialisation vient d'être envoyé."
@@ -29,9 +25,8 @@ export async function requestReset(formData: FormData) {
   //
   // The link routes through /auth/callback, not straight to
   // /mot-de-passe/nouveau: that route is the only place that exchanges the
-  // recovery code GoTrue appends, and it sets the cookie setNewPassword
-  // gates on. `next` is only ever compared there, never used as a redirect
-  // target — see the route handler.
+  // recovery code GoTrue appends. `next` is only ever compared there, never
+  // used as a redirect target — see the route handler.
   await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${origin}/auth/callback?next=${RECOVERY_DESTINATION}`,
   })
@@ -50,27 +45,32 @@ export async function setNewPassword(formData: FormData) {
     return { error: 'Les deux mots de passe ne correspondent pas.' }
   }
 
-  // Both conditions are required: the cookie proves a recovery link was
-  // followed, the session proves it was valid. The cookie without a session
-  // cannot call updateUser; a session without the cookie is just the
-  // ordinary signed-in member this gate exists to stop.
-  const cookieStore = await cookies()
-  if (cookieStore.get(RECOVERY_COOKIE)?.value !== '1') return INVALID_LINK
-
   const supabase = await createServerClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return INVALID_LINK
+
+  // The gate is the session's own amr claim, not a cookie. A session
+  // established by following a recovery link carries
+  // amr: [{ method: 'recovery', ... }]; an ordinary password login carries
+  // method: 'password'. This binds the authorisation to the real recovery
+  // session *and* to the user who owns it, and it expires with the session
+  // rather than on a wall clock — unlike a cookie, it cannot be inherited by
+  // a later, unrelated session in the same browser.
+  const { data } = await supabase.auth.getClaims()
+  const amr = data?.claims?.amr
+  const viaRecovery =
+    Array.isArray(amr) &&
+    amr.some((entry) => typeof entry === 'object' && entry?.method === 'recovery')
+  if (!viaRecovery) return INVALID_LINK
 
   const { error } = await supabase.auth.updateUser({ password })
-  if (error) return INVALID_LINK
+  if (error) {
+    return error.code === 'same_password'
+      ? { error: "Le nouveau mot de passe doit être différent de l'ancien." }
+      : INVALID_LINK
+  }
 
-  // Clear the cookie and sign out on success. Signing out ends the recovery
-  // session and forces one real login with the new password, which is also
-  // the member's own confirmation that it worked. redirect() throws, so it
-  // must come after both.
-  cookieStore.set(RECOVERY_COOKIE, '', { path: RECOVERY_COOKIE_PATH, maxAge: 0 })
+  // Sign out on success. Signing out ends the recovery session and forces
+  // one real login with the new password, which is also the member's own
+  // confirmation that it worked. redirect() throws, so it must come last.
   await supabase.auth.signOut()
   redirect('/connexion?reinitialise=1')
 }

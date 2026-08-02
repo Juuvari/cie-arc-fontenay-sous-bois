@@ -134,3 +134,66 @@ test('a normally signed-in member cannot change their password without a reset l
     await deletePublisher(gateId)
   }
 })
+
+test('an abandoned reset does not authorise a later ordinary session', async ({ page }) => {
+  const VICTIM_EMAIL = `reset-victim-${Date.now()}@example.test`
+  const BYSTANDER_EMAIL = `reset-bystander-${Date.now()}@example.test`
+  const BYSTANDER_PASSWORD = 'motdepasse-de-test-42'
+  const ATTEMPTED_PASSWORD = 'mot-de-passe-vole-99'
+
+  const { data: victim, error: victimError } = await admin.auth.admin.createUser({
+    email: VICTIM_EMAIL,
+    password: 'mot-de-passe-original-11',
+    email_confirm: true,
+  })
+  if (victimError) throw victimError
+  const bystanderId = await createPublisher(BYSTANDER_EMAIL, BYSTANDER_PASSWORD)
+
+  try {
+    // 1. Victim V requests a reset and opens the link — establishing the
+    // recovery session in this browser context — but abandons it without
+    // ever submitting the set-password form.
+    await submit(page, VICTIM_EMAIL)
+    const link = await readResetLink(VICTIM_EMAIL)
+    await page.goto(link)
+    await expect(page).toHaveURL(/\/mot-de-passe\/nouveau/)
+
+    // 2. Sign out of the recovery session without using it.
+    await page.goto('/admin/articles')
+    await page.getByRole('button', { name: 'Déconnexion' }).click()
+    await expect(page).toHaveURL(/\/connexion/)
+
+    // 3. Bystander B signs in normally, in the SAME browser context.
+    await page.getByLabel('Adresse e-mail').fill(BYSTANDER_EMAIL)
+    await page.getByLabel('Mot de passe').fill(BYSTANDER_PASSWORD)
+    await page.getByRole('button', { name: 'Se connecter' }).click()
+    await expect(page).toHaveURL(/\/admin\/articles/)
+
+    // 4. Go straight to the set-password form and try to change B's password.
+    // No recovery link was ever followed for B — this session's own amr
+    // claim must say 'password', not 'recovery', regardless of anything V
+    // left behind.
+    await page.goto('/mot-de-passe/nouveau')
+    await page.getByLabel('Nouveau mot de passe').fill(ATTEMPTED_PASSWORD)
+    await page.getByLabel('Confirmer le mot de passe').fill(ATTEMPTED_PASSWORD)
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.locator('form').getByRole('alert')).toContainText(/plus valide/i)
+
+    // 5. The assertion that matters: B's ORIGINAL password still signs in.
+    // Checking only for the error message would pass even if the password
+    // had actually been changed by V's leftover authorisation.
+    await page.goto('/admin/articles')
+    await page.getByRole('button', { name: 'Déconnexion' }).click()
+    await expect(page).toHaveURL(/\/connexion/)
+
+    await page.getByLabel('Adresse e-mail').fill(BYSTANDER_EMAIL)
+    await page.getByLabel('Mot de passe').fill(BYSTANDER_PASSWORD)
+    await page.getByRole('button', { name: 'Se connecter' }).click()
+    await expect(page).toHaveURL(/\/admin\/articles/)
+    await expect(page.getByRole('heading', { name: 'Articles' })).toBeVisible()
+  } finally {
+    await deletePublisher(bystanderId)
+    if (victim?.user) await admin.auth.admin.deleteUser(victim.user.id)
+  }
+})
