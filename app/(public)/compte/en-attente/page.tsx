@@ -1,11 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createServerClient } from '@/lib/supabase/server'
-import {
-  destinationFor,
-  hasProfileDetails,
-  waitingStateFor,
-  type MemberStatus,
-} from '@/lib/auth-status'
+import { destinationFor, getAuthContext, waitingStateFor } from '@/lib/auth-status'
 
 export const metadata = { title: 'Votre compte' }
 
@@ -20,26 +15,8 @@ export default async function WaitingPage() {
 
   if (!user) redirect('/connexion')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('status, signup_message, approved_at')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  // The status column is a checked text column ('pending' | 'approved' |
-  // 'suspended'), not a Postgres enum, so the generated Supabase types
-  // widen it to `string`. Safe to narrow: the database CHECK constraint
-  // (0004_member_accounts.sql) guarantees no other value can be stored.
-  const status = (profile?.status as MemberStatus | undefined) ?? null
-
-  const destination = destinationFor({
-    status,
-    hasProfileDetails: hasProfileDetails({
-      signupMessage: profile?.signup_message ?? null,
-      approvedAt: profile?.approved_at ?? null,
-    }),
-    emailConfirmed: Boolean(user.email_confirmed_at),
-  })
+  const context = await getAuthContext(supabase, user)
+  const destination = destinationFor(context)
 
   // Not the complement step (that redirect is enforced there, not here) —
   // this only sends away someone who does not belong on the waiting page at
@@ -49,11 +26,11 @@ export default async function WaitingPage() {
     redirect(destination ?? '/')
   }
 
-  // status is non-null here: destinationFor only returns '/compte/en-attente'
-  // for a non-null status ('pending' or 'suspended').
+  // context.status is non-null here: destinationFor only returns
+  // '/compte/en-attente' for a non-null status ('pending' or 'suspended').
   const state = waitingStateFor({
-    status: status as 'pending' | 'suspended',
-    emailConfirmed: Boolean(user.email_confirmed_at),
+    status: context.status as 'pending' | 'suspended',
+    emailConfirmed: context.emailConfirmed,
   })
 
   return (

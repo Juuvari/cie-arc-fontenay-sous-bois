@@ -1,3 +1,6 @@
+import type { SupabaseClient, User } from '@supabase/supabase-js'
+import type { Database } from './supabase/types'
+
 export type MemberStatus = 'pending' | 'approved' | 'suspended'
 
 export type AuthContext = {
@@ -66,4 +69,41 @@ export function hasProfileDetails(profile: {
   approvedAt: string | null
 }): boolean {
   return profile.signupMessage !== null || profile.approvedAt !== null
+}
+
+/**
+ * Fetches the one profile row a routing decision needs and assembles it
+ * into an AuthContext. Shared by every page that has to decide "does this
+ * signed-in user belong here" — app/(public)/inscription/complement/page.tsx
+ * and app/(public)/compte/en-attente/page.tsx today, Task 5's OAuth
+ * callback next — so the fetch-then-derive logic (and the status-column
+ * narrowing, see hasProfileDetails's docstring) has exactly one definition
+ * instead of drifting across copies.
+ *
+ * A missing profile row (should not happen — handle_new_user() always
+ * creates one — but the type is nullable) reads as status: null, the same
+ * as no session at all: destinationFor sends both to /connexion.
+ */
+export async function getAuthContext(
+  supabase: SupabaseClient<Database>,
+  user: User,
+): Promise<AuthContext> {
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('status, signup_message, approved_at')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  // The status column is a checked text column ('pending' | 'approved' |
+  // 'suspended'), not a Postgres enum, so the generated Supabase types
+  // widen it to `string`. Safe to narrow: the database CHECK constraint
+  // (0004_member_accounts.sql) guarantees no other value can be stored.
+  return {
+    status: (profile?.status as MemberStatus | undefined) ?? null,
+    hasProfileDetails: hasProfileDetails({
+      signupMessage: profile?.signup_message ?? null,
+      approvedAt: profile?.approved_at ?? null,
+    }),
+    emailConfirmed: Boolean(user.email_confirmed_at),
+  }
 }

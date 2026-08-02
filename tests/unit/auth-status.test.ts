@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { destinationFor, hasProfileDetails, waitingStateFor } from '@/lib/auth-status'
+import { describe, it, expect, vi } from 'vitest'
+import { destinationFor, getAuthContext, hasProfileDetails, waitingStateFor } from '@/lib/auth-status'
+import type { User } from '@supabase/supabase-js'
 
 describe('destinationFor', () => {
   it('sends an unauthenticated visitor to the login page', () => {
@@ -94,5 +95,81 @@ describe('hasProfileDetails', () => {
   it('stays true for a member suspended after a prior approval', () => {
     expect(hasProfileDetails({ signupMessage: null, approvedAt: '2026-01-01T00:00:00Z' }))
       .toBe(true)
+  })
+})
+
+// Fake Supabase client covering only the chain getAuthContext actually
+// calls: from('profiles').select(...).eq('id', ...).maybeSingle(). Shared
+// by both pages that previously duplicated this fetch-then-destinationFor
+// block (app/(public)/inscription/complement/page.tsx and
+// app/(public)/compte/en-attente/page.tsx), and by Task 5's OAuth callback.
+function fakeSupabase(profile: {
+  status: string
+  signup_message: string | null
+  approved_at: string | null
+} | null) {
+  const maybeSingle = vi.fn(async () => ({ data: profile }))
+  const eq = vi.fn(() => ({ maybeSingle }))
+  const select = vi.fn(() => ({ eq }))
+  const from = vi.fn(() => ({ select }))
+  return { client: { from } as never, from, select, eq, maybeSingle }
+}
+
+function fakeUser(overrides: Partial<User> = {}): User {
+  return {
+    id: 'user-1',
+    email_confirmed_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  } as User
+}
+
+describe('getAuthContext', () => {
+  it('reads exactly status, signup_message and approved_at, scoped to the given user', async () => {
+    const { client, from, select, eq } = fakeSupabase({
+      status: 'pending',
+      signup_message: 'Licence 123456.',
+      approved_at: null,
+    })
+
+    await getAuthContext(client, fakeUser({ id: 'user-42' }))
+
+    expect(from).toHaveBeenCalledWith('profiles')
+    expect(select).toHaveBeenCalledWith('status, signup_message, approved_at')
+    expect(eq).toHaveBeenCalledWith('id', 'user-42')
+  })
+
+  it('builds a complete AuthContext from a profile row', async () => {
+    const { client } = fakeSupabase({
+      status: 'pending',
+      signup_message: 'Licence 123456.',
+      approved_at: null,
+    })
+
+    expect(await getAuthContext(client, fakeUser())).toEqual({
+      status: 'pending',
+      hasProfileDetails: true,
+      emailConfirmed: true,
+    })
+  })
+
+  it('reflects an unconfirmed email from the user, independent of the profile row', async () => {
+    const { client } = fakeSupabase({
+      status: 'pending',
+      signup_message: null,
+      approved_at: null,
+    })
+
+    expect(await getAuthContext(client, fakeUser({ email_confirmed_at: undefined })))
+      .toEqual({ status: 'pending', hasProfileDetails: false, emailConfirmed: false })
+  })
+
+  it('treats a missing profile row as an unauthenticated context', async () => {
+    const { client } = fakeSupabase(null)
+
+    expect(await getAuthContext(client, fakeUser())).toEqual({
+      status: null,
+      hasProfileDetails: false,
+      emailConfirmed: true,
+    })
   })
 })
