@@ -24,6 +24,19 @@ function OAuthErrorAlert() {
   )
 }
 
+// Same reasoning as OAuthErrorAlert: the query string is attacker-controllable,
+// so only this one exact value renders a message.
+function PasswordResetConfirmation() {
+  const searchParams = useSearchParams()
+  if (searchParams.get('reinitialise') !== '1') return null
+
+  return (
+    <p role="status" className="text-sm text-sauge">
+      Votre mot de passe a bien été modifié. Vous pouvez vous connecter.
+    </p>
+  )
+}
+
 export default function LoginPage() {
   const [state, formAction, pending] = useActionState(
     async (_prev: typeof initialState, formData: FormData) =>
@@ -37,6 +50,7 @@ export default function LoginPage() {
 
       <Suspense fallback={null}>
         <OAuthErrorAlert />
+        <PasswordResetConfirmation />
       </Suspense>
 
       <form action={formAction} className="mt-4 flex flex-col gap-4">

@@ -72,7 +72,17 @@ I did not do any of this. It needs accounts and credentials.
      cannot cover — a test that depends on Google's own login page fails for
      reasons unrelated to this code.
 
-3. **Disable signup on the hosted project.** This is the important one.
+3. **Configure custom SMTP, pointing at Resend, before anyone relies on
+   password reset.** Use the domain already verified for the contact form.
+   Supabase's built-in email service is rate-limited to a handful of messages
+   per hour and sends from a shared domain that spam filters distrust — it is
+   documented as suitable for testing only. A password reset that hits that
+   limit or lands in spam is a feature that looks like it works and does not,
+   and the member has no way to tell you, because the broken thing is how you
+   would contact them. Do this in the Supabase dashboard, under
+   Authentication → SMTP Settings.
+
+4. **Disable signup on the hosted project.** This is the important one.
    `supabase/config.toml` binds **only the local stack** — it does not
    configure the hosted project. In the dashboard, under Authentication →
    Providers, disable signups while leaving email/password sign-in enabled.
@@ -85,7 +95,7 @@ I did not do any of this. It needs accounts and credentials.
    as `member` and cannot publish — the database enforces that independently —
    but you would be accumulating unwanted accounts.
 
-4. **Create publisher accounts** in the dashboard, one per person. The trigger
+5. **Create publisher accounts** in the dashboard, one per person. The trigger
    assigns every new account the `member` role, which cannot publish. Promote
    each one:
 
@@ -97,7 +107,7 @@ I did not do any of this. It needs accounts and credentials.
    sharing one — posts are signed with the author's name, and access can be
    revoked individually.
 
-5. **Deploy to Vercel** and set, for Production and Preview:
+6. **Deploy to Vercel** and set, for Production and Preview:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
    `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_RECIPIENT`,
    `CONTACT_SENDER`, `RATE_LIMIT_SALT`, `NEXT_PUBLIC_SITE_URL`.
@@ -107,10 +117,10 @@ I did not do any of this. It needs accounts and credentials.
 
    `CONTACT_SENDER` must be on a domain verified in Resend, or sending fails.
 
-6. **Point the new domain at Vercel.** Leave the existing domain on Wix until
+7. **Point the new domain at Vercel.** Leave the existing domain on Wix until
    the club has reviewed the new site in production.
 
-7. **Verify in production:** publish a post and see it appear; save a draft and
+8. **Verify in production:** publish a post and see it appear; save a draft and
    confirm it 404s in a private window; upload a gallery photo; submit the
    contact form and confirm it arrives; open the site on a phone.
 
