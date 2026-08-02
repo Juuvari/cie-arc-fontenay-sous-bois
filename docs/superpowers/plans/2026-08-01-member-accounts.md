@@ -1357,6 +1357,108 @@ git add -A
 git commit -m "fix: exchange the recovery code and gate the set-password form"
 ```
 
+### Second correction — steps 14 to 17
+
+An opus review of `80b5f1a` confirmed both Criticals closed (verified by
+attack, not by reading) and then got past the new gate. **The cookie design in
+step 11 was mine and it was weak.**
+
+`recuperation` holds the constant `'1'`. It is bound to nothing — not the user,
+not the session, not the recovery code — and it is cleared only on a *successful*
+password change. An abandoned recovery leaves it live at `path=/mot-de-passe`
+for fifteen minutes, and any session arriving in that window inherits it. The
+reviewer reproduced a password change on an unrelated account this way.
+
+The realistic version is one person: a member clicks "mot de passe oublié",
+opens the link, then remembers their password and signs in normally — the old
+password still works during recovery, so this is a common path, not a contrived
+one. Their account then sits in exactly the ungated state this fix exists to
+prevent, on what may be a shared club machine.
+
+**The session already carries the proof the cookie was standing in for.** A
+session created by a recovery code has `amr: [{ method: 'recovery', … }]` in its
+access token; an ordinary password login has `method: 'password'`. Gating on
+that binds the authorisation to the real recovery session *and* to the user, and
+it expires with the session rather than on a wall clock.
+
+- [ ] **Step 14: Write the failing replay test**
+
+Add to `tests/e2e/password-reset.spec.ts`. This is the reviewer's attack, and
+the existing gate test does not cover it — it only exercises "no link was ever
+followed", so nothing in the suite would catch a regression here.
+
+```ts
+test('an abandoned reset does not authorise a later ordinary session', async ({ page }) => {
+  // 1. Request a reset for user V and open the link from Mailpit. Abandon it —
+  //    do not submit the form.
+  // 2. Sign out.
+  // 3. Sign in, in the SAME browser context, as a different user B with an
+  //    ordinary password.
+  // 4. Go to /mot-de-passe/nouveau and submit a new password.
+  // 5. Expect the invalid-link message, and assert out of band that B's
+  //    ORIGINAL password still signs in.
+})
+```
+
+Step 5 is the assertion that matters. Checking only for the message would pass
+even if the password had changed.
+
+- [ ] **Step 15: Run it and confirm it fails**
+
+Expected: FAIL — B's password is changed by V's abandoned cookie.
+
+- [ ] **Step 16: Replace the cookie with the session's own `amr`**
+
+Delete the cookie entirely — do not keep it alongside the new check. Two gates
+where one is unsound is not defence in depth; it is the unsound one still being
+reachable.
+
+In `setNewPassword`:
+
+```ts
+const { data } = await supabase.auth.getClaims()
+const amr = data?.claims?.amr
+const viaRecovery =
+  Array.isArray(amr) &&
+  amr.some((entry) => typeof entry === 'object' && entry?.method === 'recovery')
+
+if (!viaRecovery) return INVALID_LINK
+```
+
+Then `updateUser`, then `signOut()`, then `redirect()`. The cookie set in
+`app/auth/callback/route.ts` goes away; that branch keeps only the redirect to
+`RECOVERY_DESTINATION`, and `lib/recovery.ts` keeps only
+`RECOVERY_DESTINATION`.
+
+**Verify `amr` is actually present in this stack before building on it.** The
+reviewer observed it in a decoded `sb-*` token here, and `AMREntry` is in
+`@supabase/auth-js`'s types, but `getClaims()` behaves differently for symmetric
+and asymmetric signing keys. Print what it returns for a recovery session and
+for a password session, confirm they differ as expected, and record both in the
+report. **If `getClaims()` does not expose `amr` here, stop and report it — do
+not substitute a different signal on your own judgement.**
+
+- [ ] **Step 17: Separate the "same password" error**
+
+`app/(public)/mot-de-passe/actions.ts` collapses every `updateUser` failure into
+"ce lien n'est plus valide". The reachable case is GoTrue rejecting a password
+identical to the current one — confirmed against the local stack. A member who
+retypes their existing password is told their link expired; the new link says
+the same thing, and nothing ever tells them the real problem.
+
+```ts
+if (error) {
+  return error.code === 'same_password'
+    ? { error: "Le nouveau mot de passe doit être différent de l'ancien." }
+    : INVALID_LINK
+}
+```
+
+Everything else still collapses into the generic message deliberately — raw
+provider errors do not belong on the page.
+
+Then run the full verification from step 13 and commit.
+
 ---
 
 ## Task 7: Member management screen
