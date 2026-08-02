@@ -3,7 +3,7 @@
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createServerClient } from '@/lib/supabase/server'
-import { RECOVERY_DESTINATION } from '@/lib/recovery'
+import { isRecentRecovery, RECOVERY_DESTINATION } from '@/lib/recovery'
 
 const NEUTRAL =
   "Si un compte existe avec cette adresse, un e-mail de réinitialisation vient d'être envoyé."
@@ -47,19 +47,10 @@ export async function setNewPassword(formData: FormData) {
 
   const supabase = await createServerClient()
 
-  // The gate is the session's own amr claim, not a cookie. A session
-  // established by following a recovery link carries
-  // amr: [{ method: 'recovery', ... }]; an ordinary password login carries
-  // method: 'password'. This binds the authorisation to the real recovery
-  // session *and* to the user who owns it, and it expires with the session
-  // rather than on a wall clock — unlike a cookie, it cannot be inherited by
-  // a later, unrelated session in the same browser.
+  // The gate is the session's own amr claim, not a cookie — see
+  // isRecentRecovery for why, and for why it carries a time bound.
   const { data } = await supabase.auth.getClaims()
-  const amr = data?.claims?.amr
-  const viaRecovery =
-    Array.isArray(amr) &&
-    amr.some((entry) => typeof entry === 'object' && entry?.method === 'recovery')
-  if (!viaRecovery) return INVALID_LINK
+  if (!isRecentRecovery(data?.claims?.amr, Date.now() / 1000)) return INVALID_LINK
 
   const { error } = await supabase.auth.updateUser({ password })
   if (error) {
