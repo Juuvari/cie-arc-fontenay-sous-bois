@@ -371,6 +371,8 @@ Expected: PASS — 9 tests. Total unit/RLS becomes **162**.
 
 - [ ] **Step 6: Run the negative control**
 
+This is a temporary local edit followed by a reset and a restore — it is **not** an exception to the Global Constraint against editing applied migrations, which is about amending a migration that has shipped. Nothing here is committed in the broken state.
+
 Edit `0008` to remove `and public.is_approved_member()` from `list_directory`'s `WHERE`, then:
 
 ```bash
@@ -586,7 +588,7 @@ export async function createApprovedMember(
   password: string,
   displayName: string,
 ): Promise<string> {
-  const admin = serviceClient()
+  assertLocalSupabase()
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password,
@@ -608,7 +610,7 @@ export async function createApprovedMember(
 }
 ```
 
-If `serviceClient` is not already exported or defined in that file, reuse whatever privileged client the existing `createPublisher` uses rather than creating a second one.
+`admin` and `assertLocalSupabase` already exist at module scope in that file — use them, do not create a second privileged client. `deletePublisher(id)` deletes any auth user regardless of role, so it is the teardown for these too.
 
 - [ ] **Step 2: Write the failing e2e**
 
@@ -1288,15 +1290,16 @@ test('a publisher sees the administration link', async ({ page }) => {
   try {
     await signIn(page, email)
     await page.goto('/')
-    await page.getByRole('button', { name: /Compte|@/ }).first().click()
+    // createPublisher passes user_metadata.display_name = 'Testeur', which
+    // handle_new_user() copies onto the profile, so that is the account
+    // control's button name for this fixture.
+    await page.getByRole('button', { name: 'Testeur' }).click()
     await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible()
   } finally {
     await deletePublisher(id)
   }
 })
 ```
-
-If `createPublisher` does not set a display name, the account control falls back to the label described in step 3; match the button name accordingly rather than changing the fixture.
 
 - [ ] **Step 2: Run and confirm it fails**
 
