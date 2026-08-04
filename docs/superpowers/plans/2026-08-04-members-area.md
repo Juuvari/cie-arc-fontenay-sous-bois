@@ -220,7 +220,15 @@ async function approvedMember() {
 }
 
 describe('list_directory', () => {
-  it('returns nothing to a pending member', async () => {
+  // Both of the next two tests seed a genuine approved member first, and
+  // that bystander is the entire point. Without one, the table holds only
+  // the unauthorised caller, so list_directory's `p.status = 'approved'`
+  // filter returns [] on its own — and the test passes just as happily
+  // with is_approved_member() stripped from the WHERE. It would assert
+  // "nothing exists to return", not "the gate refused me". The step 6
+  // negative control caught exactly that, which is what it is for.
+  it('returns nothing to a pending member even when the directory is not empty', async () => {
+    const bystander = await approvedMember()
     // createMemberClient leaves status at its 'pending' default.
     const { client, userId } = await createMemberClient()
     try {
@@ -229,10 +237,12 @@ describe('list_directory', () => {
       expect(data).toEqual([])
     } finally {
       await deleteUser(userId)
+      await deleteUser(bystander.userId)
     }
   })
 
-  it('returns nothing to a suspended member', async () => {
+  it('returns nothing to a suspended member even when the directory is not empty', async () => {
+    const bystander = await approvedMember()
     const { client, userId } = await approvedMember()
     await serviceClient().from('profiles').update({ status: 'suspended' }).eq('id', userId)
     try {
@@ -240,6 +250,7 @@ describe('list_directory', () => {
       expect(data).toEqual([])
     } finally {
       await deleteUser(userId)
+      await deleteUser(bystander.userId)
     }
   })
 
@@ -384,7 +395,9 @@ Edit `0008` to remove `and public.is_approved_member()` from `list_directory`'s 
 npx supabase db reset && npm test -- tests/rls/directory.test.ts
 ```
 
-Expected: **FAIL** — "returns nothing to a pending member" and "returns nothing to a suspended member" both fail, because the rows now come back.
+Expected: **FAIL** — both "even when the directory is not empty" tests fail, because the bystander they seed now comes back to a caller who should see nothing.
+
+If they still pass, the tests are asserting the wrong thing — almost certainly that the directory is empty rather than that the gate refused. Report it rather than proceeding; a first attempt at this task failed the control for exactly that reason.
 
 Restore the line, `npx supabase db reset`, re-run, confirm 9 pass, and confirm `git diff` shows the line back. **A security test that passes with the security removed manufactures confidence rather than providing it — if the control does not fire, the test is wrong, not the control.**
 
