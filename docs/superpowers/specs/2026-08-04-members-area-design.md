@@ -93,9 +93,17 @@ Taken from `content/pages/la-compagnie/direction.mdx`. Nothing here is invented.
 
 **Bureau:** capitaine/président, lieutenant/vice-président, secrétaire général·e, secrétaire adjoint·e, trésorier·ère général·e, trésorier·ère adjoint·e, commission travaux
 
-**Titres:** censeur·e, officier·ère de tir, porte-drapeau, porte-drapeau adjoint·e, connétable, empereur·rice, roy, roitelet
+**Titres:** censeur, officier de tir, porte-drapeau, porte-drapeau adjoint, connétable, empereur, roy, roitelet
 
 Both are optional; most members hold neither. The bureau titles are offices; the titres are the chevalerie tradition, earned rather than appointed, which is why they are a separate field — a member can hold one, both, or neither, and real members do hold both.
+
+### The two groups inflect differently, and that is not an oversight
+
+**The tradition titles are invariable.** A woman who wins the tir is *empereur*, not *empereuse*; the title belongs to the tradition rather than to its holder. `direction.mdx` bears this out — *Censeur : Anne Buclin*, *Roy : Annie Folliet*, *Connétable : Paulette Bonnardot*. Rendering them with inclusive forms would be a correction the club has not made and does not want.
+
+**The bureau titles do inflect** — the same page writes *Secrétaire générale* for one holder and *Trésorier général* for another. Because a fixed list has one label serving whoever holds the office, and this cycle deliberately stores nobody's gender, those labels take the inclusive form.
+
+`direction.mdx` currently writes *Officier·ère de Tir*, which is inconsistent with the rule above. Reconcile it when the club confirms the vocabulary.
 
 **These labels go on the club's verification list** (`docs/HANDOFF.md`). The page they came from was written when the old site was returning 503s and has never been confirmed.
 
