@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import type { MemberRow } from '@/lib/members'
-import { setRole, suspend, reinstate, deleteMember } from '@/app/admin/membres/actions'
+import { setRole, setTitles, suspend, reinstate, deleteMember } from '@/app/admin/membres/actions'
 import { createBrowserClient } from '@/lib/supabase/client'
+import { BUREAU_ROLES, TITRES, bureauRoleLabel, titreLabel } from '@/lib/club-titles'
 
 const ROLE_LABELS: Record<MemberRow['role'], string> = {
   member: 'membre',
@@ -92,6 +93,8 @@ export function MemberTable({ members }: { members: MemberRow[] }) {
             <th scope="col" className="py-2 pr-4">Nom</th>
             <th scope="col" className="py-2 pr-4">E-mail</th>
             <th scope="col" className="py-2 pr-4">Rôle</th>
+            <th scope="col" className="py-2 pr-4">Fonction</th>
+            <th scope="col" className="py-2 pr-4">Titre</th>
             <th scope="col" className="py-2 pr-4">Statut</th>
             <th scope="col" className="py-2">Actions</th>
           </tr>
@@ -118,6 +121,65 @@ export function MemberTable({ members }: { members: MemberRow[] }) {
                     from the <select>'s own uncommitted UI state. */}
                 <p className="mt-1 text-xs text-secondaire">
                   actuellement {ROLE_LABELS[member.role]}
+                </p>
+              </td>
+              <td className="py-3 pr-4">
+                <select
+                  aria-label={`Fonction de ${member.displayName}`}
+                  defaultValue={member.bureauRole ?? ''}
+                  disabled={isPending}
+                  onChange={(event) =>
+                    run(() =>
+                      setTitles(
+                        member.id,
+                        event.target.value === '' ? null : event.target.value,
+                        member.titre,
+                      ),
+                    )
+                  }
+                  className="rounded-sm border border-foret/25 px-2 py-1"
+                >
+                  <option value="">Aucune</option>
+                  {BUREAU_ROLES.map((slug) => (
+                    <option key={slug} value={slug}>
+                      {bureauRoleLabel(slug)}
+                    </option>
+                  ))}
+                </select>
+                {/* Same rationale as the role select's line below: the
+                    committed value from the server, not the <select>'s own
+                    uncommitted UI state — and the only DOM text that changes
+                    once set_member_titles has actually run, since the
+                    option list itself always contains every label. */}
+                <p className="mt-1 text-xs text-secondaire">
+                  actuellement {bureauRoleLabel(member.bureauRole) ?? 'aucune'}
+                </p>
+              </td>
+              <td className="py-3 pr-4">
+                <select
+                  aria-label={`Titre de ${member.displayName}`}
+                  defaultValue={member.titre ?? ''}
+                  disabled={isPending}
+                  onChange={(event) =>
+                    run(() =>
+                      setTitles(
+                        member.id,
+                        member.bureauRole,
+                        event.target.value === '' ? null : event.target.value,
+                      ),
+                    )
+                  }
+                  className="rounded-sm border border-foret/25 px-2 py-1"
+                >
+                  <option value="">Aucun</option>
+                  {TITRES.map((slug) => (
+                    <option key={slug} value={slug}>
+                      {titreLabel(slug)}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-secondaire">
+                  actuellement {titreLabel(member.titre) ?? 'aucun'}
                 </p>
               </td>
               <td className="py-3 pr-4 text-secondaire">

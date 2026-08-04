@@ -34,8 +34,17 @@ async function call(
   args: { target: string; new_role: string },
 ): Promise<{ error: string } | void>
 async function call(
-  fn: 'approve_member' | 'suspend_member' | 'reinstate_member' | 'set_member_role',
-  args: { target: string; new_role?: string },
+  fn: 'set_member_titles',
+  args: { target: string; new_bureau_role: string | null; new_titre: string | null },
+): Promise<{ error: string } | void>
+async function call(
+  fn: 'approve_member' | 'suspend_member' | 'reinstate_member' | 'set_member_role' | 'set_member_titles',
+  args: {
+    target: string
+    new_role?: string
+    new_bureau_role?: string | null
+    new_titre?: string | null
+  },
 ) {
   const supabase = await createServerClient()
   const { error } = await supabase.rpc(fn, args)
@@ -62,6 +71,14 @@ export async function reinstate(id: string) {
 
 export async function setRole(id: string, role: string) {
   return call('set_member_role', { target: id, new_role: role })
+}
+
+export async function setTitles(id: string, bureauRole: string | null, titre: string | null) {
+  return call('set_member_titles', {
+    target: id,
+    new_bureau_role: bureauRole,
+    new_titre: titre,
+  })
 }
 
 export async function deleteMember(id: string) {

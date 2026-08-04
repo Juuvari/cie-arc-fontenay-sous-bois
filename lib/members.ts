@@ -10,6 +10,8 @@ export type MemberRow = {
   status: MemberStatus
   signupMessage: string | null
   createdAt: string
+  bureauRole: string | null
+  titre: string | null
 }
 
 /**
@@ -76,7 +78,7 @@ export async function listMembers(): Promise<{
 
   const { data: profiles, error } = await supabase
     .from('profiles')
-    .select('id, display_name, role, status, signup_message, created_at')
+    .select('id, display_name, role, status, signup_message, created_at, bureau_role, titre')
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -101,6 +103,8 @@ export async function listMembers(): Promise<{
     status: p.status as MemberStatus,
     signupMessage: p.signup_message,
     createdAt: p.created_at,
+    bureauRole: p.bureau_role,
+    titre: p.titre,
   }))
 
   return {

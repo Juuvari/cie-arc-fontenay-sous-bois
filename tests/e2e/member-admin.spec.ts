@@ -180,6 +180,44 @@ test.describe('as the club admin', () => {
     await page.reload()
     await expect(page.getByRole('row').filter({ hasText: name })).toContainText('actif')
   })
+
+  test('an admin can award a title and it reaches the database', async ({ page }) => {
+    const name = 'Titre Test'
+    const id = await mk(`mgmt-titre-${Date.now()}@example.test`, 'approved', 'member', name)
+
+    await page.goto('/admin/membres')
+    const row = page.getByRole('row').filter({ hasText: name })
+    await row.getByLabel(new RegExp(`Titre de ${name}`)).selectOption('roy')
+
+    // Not `toContainText('Roy')`: the <select>'s own option list always
+    // contains that text, selected or not, so that assertion never actually
+    // waits for the server action to commit — it raced ahead of the write
+    // and read back a stale `null` even though the click had "succeeded".
+    // "actuellement Roy" only appears once set_member_titles has run and
+    // revalidatePath has re-rendered the row with the committed value.
+    await expect(row).toContainText('actuellement Roy')
+
+    const { data } = await admin.from('profiles').select('titre').eq('id', id).single()
+    expect(data?.titre).toBe('roy')
+
+    // set_member_titles writes both columns in one statement. Changing the
+    // Fonction select must resend the Titre select's current value, read
+    // from the row's own data — otherwise awarding a bureau role silently
+    // strips a tradition title that, for this club, was earned by winning a
+    // shoot. Proven here by changing bureau_role after titre is already set
+    // and confirming titre survives the round trip, not just asserted by
+    // reading the component's source.
+    await row.getByLabel(new RegExp(`Fonction de ${name}`)).selectOption('capitaine')
+    await expect(row).toContainText('actuellement Capitaine')
+
+    const { data: after } = await admin
+      .from('profiles')
+      .select('bureau_role, titre')
+      .eq('id', id)
+      .single()
+    expect(after?.bureau_role).toBe('capitaine')
+    expect(after?.titre).toBe('roy')
+  })
 })
 
 test.describe('the delete action itself, invoked directly rather than through the UI', () => {
