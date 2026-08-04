@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { NAV_ITEMS, isActive } from '@/lib/nav'
+import { AccountControl } from './AccountControl'
 
 export function MobileMenu() {
   const [open, setOpen] = useState(false)
@@ -130,6 +131,9 @@ export function MobileMenu() {
               </li>
             )
           })}
+          <li>
+            <AccountControl />
+          </li>
         </ul>
       </nav>
     </div>

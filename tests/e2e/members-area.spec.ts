@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { createApprovedMember, deletePublisher } from './fixtures'
+import { createApprovedMember, createPublisher, deletePublisher } from './fixtures'
 
 const PASSWORD = 'motdepasse-de-test-42'
 const READER_EMAIL = `annuaire-lecteur-${Date.now()}@example.test`
@@ -85,4 +85,39 @@ test('a hidden phone number is absent from the response body, not just the page'
   // getByText assertion cannot see this class of leak.
   const response = await page.request.get(`/espace-membres/annuaire/${subjectId}`)
   expect(await response.text()).not.toContain('0605040302')
+})
+
+test('the header offers the members area once signed in, and admin only to publishers', async ({
+  page,
+}) => {
+  await page.goto('/')
+  // Server-rendered, so it is correct before hydration, for crawlers, and
+  // with JavaScript disabled.
+  await expect(page.getByRole('link', { name: 'Connexion' })).toBeVisible()
+
+  await signIn(page, READER_EMAIL)
+  await page.goto('/')
+
+  await expect(page.getByRole('link', { name: 'Espace membres' })).toBeVisible()
+
+  await page.getByRole('button', { name: /Lecteur Annuaire/ }).click()
+  await expect(page.getByRole('link', { name: 'Mon profil' })).toBeVisible()
+  // A plain member is not a publisher.
+  await expect(page.getByRole('link', { name: 'Administration' })).toHaveCount(0)
+})
+
+test('a publisher sees the administration link', async ({ page }) => {
+  const email = `annuaire-auteur-${Date.now()}@example.test`
+  const id = await createPublisher(email, PASSWORD)
+  try {
+    await signIn(page, email)
+    await page.goto('/')
+    // createPublisher passes user_metadata.display_name = 'Testeur', which
+    // handle_new_user() copies onto the profile, so that is the account
+    // control's button name for this fixture.
+    await page.getByRole('button', { name: 'Testeur' }).click()
+    await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible()
+  } finally {
+    await deletePublisher(id)
+  }
 })
