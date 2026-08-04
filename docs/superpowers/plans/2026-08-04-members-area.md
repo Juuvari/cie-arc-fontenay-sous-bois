@@ -337,21 +337,26 @@ describe('set_member_titles', () => {
   })
 
   it('accepts NULL to clear a title and rejects an unknown value', async () => {
-    const { userId } = await approvedMember()
-    const admin = serviceClient()
-    await admin.from('profiles').update({ role: 'admin' }).eq('id', userId)
+    const { client, userId } = await approvedMember()
 
-    // Called through the service role only to exercise the validation
-    // branches; the authorisation branch is covered by the test above.
+    // Promote them with the service role, then call the function as
+    // themselves. The service role cannot make this call: it holds no
+    // execute grant (0008 grants it to `authenticated` only, following
+    // 0005), and its JWT carries no `sub`, so auth.uid() is null and
+    // is_admin() is false. The session established before the promotion is
+    // still the right caller — is_admin() reads the profiles row at call
+    // time, not a claim baked into the token.
+    await serviceClient().from('profiles').update({ role: 'admin' }).eq('id', userId)
+
     try {
-      const cleared = await admin.rpc('set_member_titles', {
+      const cleared = await client.rpc('set_member_titles', {
         target: userId,
         new_bureau_role: null,
         new_titre: null,
       })
       expect(cleared.error).toBeNull()
 
-      const rejected = await admin.rpc('set_member_titles', {
+      const rejected = await client.rpc('set_member_titles', {
         target: userId,
         new_bureau_role: 'grand-manitou',
         new_titre: null,
