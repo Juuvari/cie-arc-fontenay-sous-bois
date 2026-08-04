@@ -1582,7 +1582,13 @@ test('an admin can award a title and it reaches the database', async ({ page }) 
   const row = page.getByRole('row').filter({ hasText: name })
   await row.getByLabel(new RegExp(`Titre de ${name}`)).selectOption('roy')
 
-  await expect(row).toContainText('Roy')
+  // Not `toContainText('Roy')`: the <select>'s own option list always
+  // contains that text whether or not it is selected, so that assertion is
+  // true before the server action has done anything. It never waits for the
+  // write, and the database read below then races ahead and sees a stale
+  // null. "actuellement Roy" only appears once set_member_titles has
+  // committed and revalidatePath has re-rendered the row.
+  await expect(row).toContainText('actuellement Roy')
 
   const { data } = await admin.from('profiles').select('titre').eq('id', id).single()
   expect(data?.titre).toBe('roy')
@@ -1617,6 +1623,8 @@ export async function setTitles(id: string, bureauRole: string | null, titre: st
 - [ ] **Step 5: Add the two selects**
 
 In `components/admin/MemberTable.tsx`, add two `<th>` cells (`Fonction`, `Titre`) and two `<td>` cells per row, each a `<select>` following the existing role select exactly: `aria-label={`Fonction de ${member.displayName}`}` and `aria-label={`Titre de ${member.displayName}`}`, `defaultValue={member.bureauRole ?? ''}`, `disabled={isPending}`, and an `onChange` calling the shared `run(...)` helper.
+
+Each select is followed by an `actuellement …` line showing the value currently in the database, mirroring the one the role select already has — it is what makes a failed change visible, and what a test can assert on without matching the select's own option text. Render `aucune` / `aucun` when the field is null.
 
 Each carries an empty first option labelled `Aucune` / `Aucun`, whose value `''` must be converted to `null` before the action is called — the database takes `NULL` to mean "no title", and sending the empty string would fail the CHECK constraint. Options come from `BUREAU_ROLES` and `TITRES`, labelled with `bureauRoleLabel` and `titreLabel`.
 
