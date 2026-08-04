@@ -40,6 +40,26 @@ confirms the schedule** — not before.
 The board-member names matter most: they are real people, and the source page
 was unreachable throughout. Have someone at the club read that page.
 
+### The list of titles, once the members' area ships
+
+Cycle 2 turns the club's titles into a fixed list in the database — a check
+constraint, so adding one later means a migration. Confirm the wording before
+that lands, not after.
+
+**Fonctions au bureau** (these inflect — the label carries the inclusive form,
+since one label serves whoever holds the office): capitaine/président,
+lieutenant/vice-président, secrétaire général·e, secrétaire adjoint·e,
+trésorier·ère général·e, trésorier·ère adjoint·e, commission travaux.
+
+**Titres de tradition** (these are invariable — a woman who wins the tir is
+*empereur*, and `direction.mdx` lists women as *Censeur*, *Roy* and
+*Connétable*): censeur, officier de tir, porte-drapeau, porte-drapeau adjoint,
+connétable, empereur, roy, roitelet.
+
+Two things to check with the club: whether any title is missing, and whether
+`direction.mdx`'s *Officier·ère de Tir* should lose its inclusive form to match
+the rest of the tradition group.
+
 ---
 
 ## 2. Deployment
