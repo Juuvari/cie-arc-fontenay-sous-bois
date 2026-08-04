@@ -287,6 +287,49 @@ describe('list_directory', () => {
     }
   })
 
+  // The two tests below cover the other half of the projection. Without
+  // them, replacing `case when p.email_public then u.email::text end` with
+  // a bare `u.email::text` — publishing the address of every member who
+  // opted out — leaves the whole suite green, and so does replacing the
+  // phone CASE with `null::text`. Both mutations were demonstrated against
+  // the first version of this file.
+  it('nulls a hidden email for other members', async () => {
+    const reader = await approvedMember()
+    const subject = await approvedMember()
+    await serviceClient()
+      .from('profiles')
+      .update({ email_public: false })
+      .eq('id', subject.userId)
+
+    try {
+      const { data } = await reader.client.rpc('list_directory')
+      const row = data?.find((r: { id: string }) => r.id === subject.userId)
+      expect(row).toBeTruthy()
+      expect(row.email).toBeNull()
+    } finally {
+      await deleteUser(reader.userId)
+      await deleteUser(subject.userId)
+    }
+  })
+
+  it('returns a shared phone to other members', async () => {
+    const reader = await approvedMember()
+    const subject = await approvedMember()
+    await serviceClient()
+      .from('profiles')
+      .update({ phone: '0102030405', phone_public: true })
+      .eq('id', subject.userId)
+
+    try {
+      const { data } = await reader.client.rpc('list_directory')
+      const row = data?.find((r: { id: string }) => r.id === subject.userId)
+      expect(row.phone).toBe('0102030405')
+    } finally {
+      await deleteUser(reader.userId)
+      await deleteUser(subject.userId)
+    }
+  })
+
   it('omits members who are not approved', async () => {
     const reader = await approvedMember()
     const { userId: pendingId } = await createMemberClient()
@@ -383,7 +426,7 @@ describe('set_member_titles', () => {
 - [ ] **Step 5: Run them and confirm they pass**
 
 Run: `npm test -- tests/rls/directory.test.ts`
-Expected: PASS — 9 tests. Total unit/RLS becomes **162**.
+Expected: PASS — 11 tests. Total unit/RLS becomes **164**.
 
 - [ ] **Step 6: Run the negative control**
 
@@ -398,6 +441,10 @@ npx supabase db reset && npm test -- tests/rls/directory.test.ts
 Expected: **FAIL** — both "even when the directory is not empty" tests fail, because the bystander they seed now comes back to a caller who should see nothing.
 
 If they still pass, the tests are asserting the wrong thing — almost certainly that the directory is empty rather than that the gate refused. Report it rather than proceeding; a first attempt at this task failed the control for exactly that reason.
+
+**Then run the control a second time, on the projection**, because the gate is not the only thing that can silently stop working. Replace `case when p.email_public then u.email::text end` with a bare `u.email::text` — the mutation that publishes the address of every member who opted out — and confirm `nulls a hidden email for other members` fails. Restore, reset, confirm green.
+
+A gate that refuses the wrong people and a projection that leaks the right people's data are different failures. Control both.
 
 Restore the line, `npx supabase db reset`, re-run, confirm 9 pass, and confirm `git diff` shows the line back. **A security test that passes with the security removed manufactures confidence rather than providing it — if the control does not fire, the test is wrong, not the control.**
 
@@ -569,7 +616,7 @@ export function titreLabel(slug: string | null): string | null {
 - [ ] **Step 4: Run it and confirm it passes**
 
 Run: `npm test -- tests/unit/club-titles.test.ts`
-Expected: PASS — 5 tests. Total unit/RLS becomes **167**.
+Expected: PASS — 5 tests. Total unit/RLS becomes **169**.
 
 - [ ] **Step 5: Commit**
 
@@ -1566,7 +1613,7 @@ Expected: PASS — 9 tests.
 
 Run: `npm test && npm run lint && npm run typecheck && npm run build`, then `npx supabase db reset && npm run test:e2e -- --workers=1`.
 
-Expected totals: **167 unit/RLS, 64 e2e.**
+Expected totals: **169 unit/RLS, 64 e2e.**
 
 ```bash
 git add lib/members.ts app/admin/membres/actions.ts components/admin/MemberTable.tsx tests/e2e/member-admin.spec.ts
