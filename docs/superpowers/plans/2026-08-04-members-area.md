@@ -1048,7 +1048,12 @@ test('a member can share a phone number and another member then sees it', async 
   await signIn(page, SUBJECT_EMAIL)
 
   await page.goto('/espace-membres/profil')
-  await page.getByLabel('Téléphone').fill('0102030405')
+  // { exact: true } — Playwright's default is case-insensitive substring
+  // matching, so a bare 'Téléphone' also matches the checkbox labelled
+  // "Afficher mon téléphone aux membres de la compagnie" and trips
+  // strict mode. The copy is a consent decision and stays as it is; the
+  // locator is what gets narrowed.
+  await page.getByLabel('Téléphone', { exact: true }).fill('0102030405')
   await page.getByLabel(/Afficher mon téléphone/).check()
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByRole('status')).toContainText(/enregistr/i)
@@ -1066,7 +1071,7 @@ test('a hidden phone number is absent from the response body, not just the page'
 }) => {
   await signIn(page, SUBJECT_EMAIL)
   await page.goto('/espace-membres/profil')
-  await page.getByLabel('Téléphone').fill('0605040302')
+  await page.getByLabel('Téléphone', { exact: true }).fill('0605040302')
   await page.getByLabel(/Afficher mon téléphone/).uncheck()
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByRole('status')).toContainText(/enregistr/i)
