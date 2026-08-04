@@ -78,6 +78,37 @@ export async function createSuspendedAuthor(
   return data.user.id
 }
 
+/**
+ * An approved member with the default 'member' role — not a publisher.
+ * Returns the auth user id; delete it with deletePublisher(), which does
+ * not care about the role.
+ */
+export async function createApprovedMember(
+  email: string,
+  password: string,
+  displayName: string,
+): Promise<string> {
+  assertLocalSupabase()
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  })
+  if (error || !data.user) throw error ?? new Error('création du membre de test impossible')
+
+  const { error: profileError } = await admin
+    .from('profiles')
+    .update({
+      status: 'approved',
+      approved_at: new Date().toISOString(),
+      display_name: displayName,
+    })
+    .eq('id', data.user.id)
+  if (profileError) throw profileError
+
+  return data.user.id
+}
+
 export async function deletePublisher(id: string): Promise<void> {
   assertLocalSupabase()
   await admin.auth.admin.deleteUser(id)
