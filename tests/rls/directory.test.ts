@@ -78,6 +78,49 @@ describe('list_directory', () => {
     }
   })
 
+  // The two tests below cover the other half of the projection. Without
+  // them, replacing `case when p.email_public then u.email::text end` with
+  // a bare `u.email::text` — publishing the address of every member who
+  // opted out — leaves the whole suite green, and so does replacing the
+  // phone CASE with `null::text`. Both mutations were demonstrated against
+  // the first version of this file.
+  it('nulls a hidden email for other members', async () => {
+    const reader = await approvedMember()
+    const subject = await approvedMember()
+    await serviceClient()
+      .from('profiles')
+      .update({ email_public: false })
+      .eq('id', subject.userId)
+
+    try {
+      const { data } = await reader.client.rpc('list_directory')
+      const row = data?.find((r: { id: string }) => r.id === subject.userId)
+      expect(row).toBeTruthy()
+      expect(row.email).toBeNull()
+    } finally {
+      await deleteUser(reader.userId)
+      await deleteUser(subject.userId)
+    }
+  })
+
+  it('returns a shared phone to other members', async () => {
+    const reader = await approvedMember()
+    const subject = await approvedMember()
+    await serviceClient()
+      .from('profiles')
+      .update({ phone: '0102030405', phone_public: true })
+      .eq('id', subject.userId)
+
+    try {
+      const { data } = await reader.client.rpc('list_directory')
+      const row = data?.find((r: { id: string }) => r.id === subject.userId)
+      expect(row.phone).toBe('0102030405')
+    } finally {
+      await deleteUser(reader.userId)
+      await deleteUser(subject.userId)
+    }
+  })
+
   it('omits members who are not approved', async () => {
     const reader = await approvedMember()
     const { userId: pendingId } = await createMemberClient()
