@@ -707,6 +707,19 @@ async function signIn(page: import('@playwright/test').Page, email: string) {
   await page.getByLabel('Adresse e-mail').fill(email)
   await page.getByLabel('Mot de passe').fill(PASSWORD)
   await page.getByRole('button', { name: 'Se connecter' }).click()
+
+  // Wait for the redirect before anything navigates away. click() resolves
+  // when the event dispatches, not when the server action's redirect and
+  // its Set-Cookie have landed, so a page.goto() straight after this races
+  // the session cookie and fails intermittently.
+  //
+  // signIn() (app/(public)/connexion/actions.ts) always redirects to
+  // /admin/articles regardless of role. A plain member is not a publisher,
+  // so they land on the admin gate's "Accès réservé" screen rather than any
+  // admin content — the URL is the signal that the redirect completed, not
+  // a claim about what they can see. tests/e2e/auth.spec.ts uses the same
+  // pattern.
+  await expect(page).toHaveURL(/\/admin\/articles/)
 }
 
 test('an approved member reaches the directory and sees another member', async ({ page }) => {
