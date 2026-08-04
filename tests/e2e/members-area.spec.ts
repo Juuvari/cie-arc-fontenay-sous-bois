@@ -49,3 +49,40 @@ test('a signed-out visitor cannot reach the members area', async ({ page }) => {
   await page.goto('/espace-membres/annuaire')
   await expect(page).toHaveURL(/\/connexion/)
 })
+
+test('a member can share a phone number and another member then sees it', async ({ page }) => {
+  await signIn(page, SUBJECT_EMAIL)
+
+  await page.goto('/espace-membres/profil')
+  await page.getByLabel('Téléphone', { exact: true }).fill('0102030405')
+  await page.getByLabel(/Afficher mon téléphone/).check()
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.getByRole('status')).toContainText(/enregistr/i)
+
+  // The point of the test: visible to *another* member, from the database,
+  // not merely echoed back on the form that set it.
+  await page.context().clearCookies()
+  await signIn(page, READER_EMAIL)
+  await page.goto(`/espace-membres/annuaire/${subjectId}`)
+  await expect(page.getByText('0102030405')).toBeVisible()
+})
+
+test('a hidden phone number is absent from the response body, not just the page', async ({
+  page,
+}) => {
+  await signIn(page, SUBJECT_EMAIL)
+  await page.goto('/espace-membres/profil')
+  await page.getByLabel('Téléphone', { exact: true }).fill('0605040302')
+  await page.getByLabel(/Afficher mon téléphone/).uncheck()
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.getByRole('status')).toContainText(/enregistr/i)
+
+  await page.context().clearCookies()
+  await signIn(page, READER_EMAIL)
+
+  // Asserted against the raw body, not the DOM. Cycle 1 proved data can
+  // sit in the flight payload while the screen shows nothing, so a
+  // getByText assertion cannot see this class of leak.
+  const response = await page.request.get(`/espace-membres/annuaire/${subjectId}`)
+  expect(await response.text()).not.toContain('0605040302')
+})
