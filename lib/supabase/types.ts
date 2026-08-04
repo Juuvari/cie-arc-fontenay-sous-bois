@@ -185,32 +185,47 @@ export type Database = {
         Row: {
           approved_at: string | null
           approved_by: string | null
+          bureau_role: string | null
           created_at: string
           display_name: string
+          email_public: boolean
           id: string
+          phone: string | null
+          phone_public: boolean
           role: string
           signup_message: string | null
           status: string
+          titre: string | null
         }
         Insert: {
           approved_at?: string | null
           approved_by?: string | null
+          bureau_role?: string | null
           created_at?: string
           display_name: string
+          email_public?: boolean
           id: string
+          phone?: string | null
+          phone_public?: boolean
           role?: string
           signup_message?: string | null
           status?: string
+          titre?: string | null
         }
         Update: {
           approved_at?: string | null
           approved_by?: string | null
+          bureau_role?: string | null
           created_at?: string
           display_name?: string
+          email_public?: boolean
           id?: string
+          phone?: string | null
+          phone_public?: boolean
           role?: string
           signup_message?: string | null
           status?: string
+          titre?: string | null
         }
         Relationships: [
           {
@@ -221,6 +236,21 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      signup_notification_log: {
+        Row: {
+          bucket: string
+          sent_at: string
+        }
+        Insert: {
+          bucket: string
+          sent_at?: string
+        }
+        Update: {
+          bucket?: string
+          sent_at?: string
+        }
+        Relationships: []
       }
     }
     Views: {
@@ -234,9 +264,24 @@ export type Database = {
       is_admin: { Args: never; Returns: boolean }
       is_approved_member: { Args: never; Returns: boolean }
       is_publisher: { Args: never; Returns: boolean }
+      list_directory: {
+        Args: never
+        Returns: {
+          bureau_role: string
+          display_name: string
+          email: string
+          id: string
+          phone: string
+          titre: string
+        }[]
+      }
       reinstate_member: { Args: { target: string }; Returns: undefined }
       set_member_role: {
         Args: { new_role: string; target: string }
+        Returns: undefined
+      }
+      set_member_titles: {
+        Args: { new_bureau_role: string; new_titre: string; target: string }
         Returns: undefined
       }
       suspend_member: { Args: { target: string }; Returns: undefined }
