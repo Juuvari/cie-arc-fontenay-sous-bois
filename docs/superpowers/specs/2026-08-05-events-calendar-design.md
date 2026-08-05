@@ -388,7 +388,7 @@ No write policy exists, on top of no write grant.
 
 | Route | Audience | Rendering |
 |---|---|---|
-| `/agenda` | anyone | public events only, cacheable |
+| `/agenda` | anyone | public events only; audience fixed by the route |
 | `/agenda/<slug>` | anyone; RLS decides | per request |
 | `/espace-membres/agenda` | approved members | public + members' events |
 | `/admin/agenda` | publishers | everything, including `brouillon` |
@@ -400,8 +400,19 @@ session: an anonymous visitor sees public events and gets a 404 for anything
 else; an approved member additionally reaches members-only events. The
 alternative — a second detail route under the members' area — would give the
 same event two URLs depending on who is looking, and would mean deciding in
-application code which one to link to. One dynamic route on a low-traffic page
-is the better trade. The list pages stay separate and cacheable.
+application code which one to link to.
+
+The two list routes are separate for a different reason: each one's **audience
+is fixed by its path**, so what it shows does not depend on who is asking, only
+on which URL they asked for. The detail route is the single place where identity
+changes the answer, which makes it the single place to test that hard.
+
+To be exact about rendering: every public page in this project already goes
+through `createServerClient()`, which awaits `cookies()`, so nothing here is
+statically rendered today and `/agenda` is no exception. The deferred
+`cacheComponents` migration (§11) is what would change that. "Cacheable" is not
+a property this cycle can claim, and no task should try to make one of these
+pages static.
 
 **`/espace-membres/agenda` sits inside the existing gated layout**, and that
 layout is *not* the data barrier — Next renders a page in parallel with its
