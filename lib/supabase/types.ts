@@ -52,6 +52,185 @@ export type Database = {
         }
         Relationships: []
       }
+      event_categories: {
+        Row: {
+          label: string
+          slug: string
+          sort_order: number
+        }
+        Insert: {
+          label: string
+          slug: string
+          sort_order?: number
+        }
+        Update: {
+          label?: string
+          slug?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      event_series: {
+        Row: {
+          author_id: string | null
+          category_slug: string
+          content: Json
+          created_at: string
+          ends_time: string | null
+          excerpt: string
+          id: string
+          place: string
+          season_end: string
+          season_start: string
+          starts_time: string
+          title: string
+          updated_at: string
+          visibility: string
+          weekday: number
+        }
+        Insert: {
+          author_id?: string | null
+          category_slug: string
+          content?: Json
+          created_at?: string
+          ends_time?: string | null
+          excerpt?: string
+          id?: string
+          place?: string
+          season_end: string
+          season_start: string
+          starts_time: string
+          title: string
+          updated_at?: string
+          visibility?: string
+          weekday: number
+        }
+        Update: {
+          author_id?: string | null
+          category_slug?: string
+          content?: Json
+          created_at?: string
+          ends_time?: string | null
+          excerpt?: string
+          id?: string
+          place?: string
+          season_end?: string
+          season_start?: string
+          starts_time?: string
+          title?: string
+          updated_at?: string
+          visibility?: string
+          weekday?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_series_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_series_category_slug_fkey"
+            columns: ["category_slug"]
+            isOneToOne: false
+            referencedRelation: "event_categories"
+            referencedColumns: ["slug"]
+          },
+        ]
+      }
+      event_series_exceptions: {
+        Row: {
+          cancelled_on: string
+          reason: string | null
+          series_id: string
+        }
+        Insert: {
+          cancelled_on: string
+          reason?: string | null
+          series_id: string
+        }
+        Update: {
+          cancelled_on?: string
+          reason?: string | null
+          series_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_series_exceptions_series_id_fkey"
+            columns: ["series_id"]
+            isOneToOne: false
+            referencedRelation: "event_series"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      events: {
+        Row: {
+          all_day: boolean
+          author_id: string | null
+          category_slug: string
+          content: Json
+          created_at: string
+          ends_at: string | null
+          excerpt: string
+          id: string
+          place: string
+          slug: string
+          starts_at: string
+          title: string
+          updated_at: string
+          visibility: string
+        }
+        Insert: {
+          all_day?: boolean
+          author_id?: string | null
+          category_slug: string
+          content?: Json
+          created_at?: string
+          ends_at?: string | null
+          excerpt?: string
+          id?: string
+          place?: string
+          slug: string
+          starts_at: string
+          title: string
+          updated_at?: string
+          visibility?: string
+        }
+        Update: {
+          all_day?: boolean
+          author_id?: string | null
+          category_slug?: string
+          content?: Json
+          created_at?: string
+          ends_at?: string | null
+          excerpt?: string
+          id?: string
+          place?: string
+          slug?: string
+          starts_at?: string
+          title?: string
+          updated_at?: string
+          visibility?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "events_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "events_category_slug_fkey"
+            columns: ["category_slug"]
+            isOneToOne: false
+            referencedRelation: "event_categories"
+            referencedColumns: ["slug"]
+          },
+        ]
+      }
       gallery_albums: {
         Row: {
           cover_image_id: string | null

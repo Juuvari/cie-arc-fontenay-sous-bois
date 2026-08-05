@@ -1,0 +1,195 @@
+-- Cycle 3. The club's year: one-off events, recurring series, and the
+-- categories both belong to.
+
+-- The club's own vocabulary. A table rather than a CHECK constraint because
+-- the club's assembly may revise this list: adding or renaming a category
+-- must be an INSERT in the dashboard, not a migration and a deploy. This is
+-- deliberately unlike lib/club-titles.ts, where the titles are a fixed
+-- tradition and belong in code.
+create table public.event_categories (
+  slug text primary key,
+  label text not null,
+  -- Not named `position`: that is a Postgres function name, and a column
+  -- sharing it reads ambiguously in every query touching this table.
+  sort_order smallint not null default 0
+);
+
+insert into public.event_categories (slug, label, sort_order) values
+  ('concours', 'Concours', 1),
+  ('entrainement', 'Entraînement', 2),
+  ('tradition', 'Tradition', 3),
+  ('vie_de_la_compagnie', 'Vie de la compagnie', 4);
+
+-- One-off events. Shaped after public.posts on purpose, so the TipTap
+-- editor, the allowlist renderer and lib/slug.ts all transfer unchanged.
+create table public.events (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  title text not null,
+  excerpt text not null default '',
+  content jsonb not null default '{"type":"doc","content":[]}'::jsonb,
+  category_slug text not null
+    references public.event_categories on update cascade,
+  place text not null default '',
+  -- One ladder, not two columns. Folding audience and draft state together
+  -- removes the "published but visible to nobody" state from existence.
+  visibility text not null default 'brouillon'
+    check (visibility in ('brouillon', 'membres', 'public')),
+  starts_at timestamptz not null,
+  ends_at timestamptz,
+  -- So an event need not invent a time it does not have. "Saint Sébastien,
+  -- samedi" is a real way for the club to describe its year; a starts_at of
+  -- 00:00 rendered as "00h00" would be a lie the schema caused.
+  all_day boolean not null default false,
+  author_id uuid references public.profiles on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint events_ends_after_starts
+    check (ends_at is null or ends_at >= starts_at)
+);
+
+create index events_agenda_idx on public.events (visibility, starts_at);
+
+create trigger events_touch_updated_at
+  before update on public.events
+  for each row execute function public.touch_updated_at();
+
+-- The recurring rule, in its own table rather than as nullable columns on
+-- events. Folding it in would mean five columns NULL on almost every row
+-- and — worse — a starts_at meaning "when this happens" on one row and
+-- "when the season begins" on another. That ambiguity is how a query ends
+-- up correct for one kind of row and quietly wrong for the other.
+create table public.event_series (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  excerpt text not null default '',
+  content jsonb not null default '{"type":"doc","content":[]}'::jsonb,
+  category_slug text not null
+    references public.event_categories on update cascade,
+  place text not null default '',
+  visibility text not null default 'brouillon'
+    check (visibility in ('brouillon', 'membres', 'public')),
+  -- ISO-8601 weekday: 1 = lundi … 7 = dimanche. Chosen over Postgres's own
+  -- 0 = Sunday because expansion happens in TypeScript against this same
+  -- convention, which removes an off-by-one translation at the boundary —
+  -- the kind that is invisible until a Sunday series renders on Saturday.
+  weekday smallint not null check (weekday between 1 and 7),
+  starts_time time not null,
+  ends_time time,
+  season_start date not null,
+  season_end date not null,
+  author_id uuid references public.profiles on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint event_series_season_order check (season_end >= season_start),
+  constraint event_series_time_order
+    check (ends_time is null or ends_time > starts_time)
+);
+
+create trigger event_series_touch_updated_at
+  before update on public.event_series
+  for each row execute function public.touch_updated_at();
+
+-- School holidays and ad-hoc closures. `reason` is shown to admins only.
+create table public.event_series_exceptions (
+  series_id uuid not null
+    references public.event_series on delete cascade,
+  cancelled_on date not null,
+  reason text,
+  primary key (series_id, cancelled_on)
+);
+
+-- Grants. RLS filters rows, but PostgREST also requires the classic
+-- table-level privilege before it will attempt a query. Kept no wider than
+-- the policies below allow.
+grant select on public.event_categories, public.events,
+                public.event_series, public.event_series_exceptions
+  to anon, authenticated, service_role;
+
+grant insert, update, delete on public.events, public.event_series,
+                                public.event_series_exceptions
+  to authenticated, service_role;
+
+-- event_categories deliberately gets no write grant at all. Revising the
+-- list is a dashboard action; no API path reaches it.
+
+-- Belt-and-braces: 0002's `alter default privileges` already covers tables
+-- created later in this schema. Repeated explicitly because that default
+-- binds only to tables created by the role that set it, and a silent
+-- mismatch would restore a privilege RLS cannot see. TRUNCATE in particular
+-- is not filtered by RLS.
+revoke truncate, references, trigger, maintain
+  on public.event_categories, public.events,
+     public.event_series, public.event_series_exceptions
+  from anon, authenticated;
+
+alter table public.event_categories enable row level security;
+alter table public.events enable row level security;
+alter table public.event_series enable row level security;
+alter table public.event_series_exceptions enable row level security;
+
+create policy "categories are publicly readable"
+  on public.event_categories for select using (true);
+-- No write policy, on top of no write grant.
+
+-- Policies are OR'd, so the members' policy only needs to name 'membres' —
+-- 'public' is already covered by the first policy for every role. A pending
+-- or suspended member therefore sees exactly what an anonymous visitor
+-- sees, which is the intended behaviour.
+create policy "public events are readable by anyone"
+  on public.events for select
+  using (visibility = 'public');
+
+create policy "approved members read members' events"
+  on public.events for select to authenticated
+  using (visibility = 'membres' and public.is_approved_member());
+
+-- is_publisher() was modified in 0004 to require status = 'approved', so a
+-- suspended admin loses event access without this migration adding anything.
+create policy "publishers read every event"
+  on public.events for select to authenticated
+  using (public.is_publisher());
+
+create policy "publishers write events"
+  on public.events for all to authenticated
+  using (public.is_publisher())
+  with check (public.is_publisher());
+
+create policy "public series are readable by anyone"
+  on public.event_series for select
+  using (visibility = 'public');
+
+create policy "approved members read members' series"
+  on public.event_series for select to authenticated
+  using (visibility = 'membres' and public.is_approved_member());
+
+create policy "publishers read every series"
+  on public.event_series for select to authenticated
+  using (public.is_publisher());
+
+create policy "publishers write series"
+  on public.event_series for all to authenticated
+  using (public.is_publisher())
+  with check (public.is_publisher());
+
+-- No visibility test of its own. A policy expression is evaluated as the
+-- caller, so event_series' own RLS applies inside this subquery and an
+-- invisible series yields no rows. That is correct *because* of how
+-- Postgres evaluates policy subqueries, not because the expression says so
+-- — which is why it has a dedicated negative control in the test suite.
+--
+-- series_id is written fully qualified: unqualified it resolves to the
+-- outer table today only because event_series happens to have no column of
+-- that name, and adding one later would silently capture the reference and
+-- expose every exception row to everyone.
+create policy "exceptions follow their series"
+  on public.event_series_exceptions for select
+  using (exists (
+    select 1 from public.event_series s
+    where s.id = public.event_series_exceptions.series_id
+  ));
+
+create policy "publishers write exceptions"
+  on public.event_series_exceptions for all to authenticated
+  using (public.is_publisher())
+  with check (public.is_publisher());

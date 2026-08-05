@@ -73,6 +73,23 @@ export function assertLocalSupabase() {
   }
 }
 
+/**
+ * Creates an approved author. Publishers are the only writers of events, and
+ * 0004 requires status = 'approved' for is_publisher(), so both columns must
+ * be set — setting only `role` yields a caller that silently cannot write.
+ */
+export async function createPublisherClient(): Promise<{
+  client: SupabaseClient
+  userId: string
+}> {
+  const { client, userId } = await createMemberClient()
+  await serviceClient()
+    .from('profiles')
+    .update({ role: 'author', status: 'approved', approved_at: new Date().toISOString() })
+    .eq('id', userId)
+  return { client, userId }
+}
+
 export async function seedPosts() {
   assertLocalSupabase()
   const admin = serviceClient()
