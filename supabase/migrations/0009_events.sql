@@ -151,6 +151,13 @@ create policy "approved members read members' events"
 
 -- is_publisher() was modified in 0004 to require status = 'approved', so a
 -- suspended admin loses event access without this migration adding anything.
+--
+-- Currently redundant: "publishers write events" below is FOR ALL, and a
+-- FOR ALL policy's USING also gates SELECT, so this policy is unreachable
+-- SQL today — no test can distinguish its presence from its absence. Kept
+-- anyway as a guard: if that write policy is ever narrowed to `for insert,
+-- update, delete`, this one becomes load-bearing again, and its absence
+-- would silently remove publishers' access to drafts.
 create policy "publishers read every event"
   on public.events for select to authenticated
   using (public.is_publisher());
@@ -168,6 +175,10 @@ create policy "approved members read members' series"
   on public.event_series for select to authenticated
   using (visibility = 'membres' and public.is_approved_member());
 
+-- Currently redundant with "publishers write series" below, for the same
+-- reason as "publishers read every event" above (FOR ALL's USING also
+-- gates SELECT). Kept as the same guard against a future narrowing of that
+-- write policy.
 create policy "publishers read every series"
   on public.event_series for select to authenticated
   using (public.is_publisher());
@@ -204,6 +215,19 @@ create policy "publishers write exceptions"
 -- (cancelled_on, via series_id for the join); service_role's full SELECT
 -- from the grant above is untouched. `reason` reaches a caller only through
 -- list_series_exceptions(), which checks is_publisher() itself.
+--
+-- Table-level SELECT is revoked outright for anon/authenticated, not merely
+-- narrowed by RLS — every query against this table must project columns
+-- explicitly from here on. A bare `select *` (including PostgREST's
+-- `.select()` with no argument, and the embed form
+-- `event_series?select=id,event_series_exceptions(*)`) now fails with
+-- 42501 for both roles. `.select('*', { count: 'exact', head: true })`
+-- fails too, but silently: a HEAD response carries no body, so
+-- supabase-js surfaces only an empty `{ message: '' }` error object.
+-- Explicit projections work as expected — `.select('series_id,
+-- cancelled_on')`, `event_series_exceptions(cancelled_on)`,
+-- `.select('cancelled_on', { count: 'exact', head: true })` — and are what
+-- every caller of this table, including later tasks, must use.
 revoke select on public.event_series_exceptions from anon, authenticated;
 grant select (series_id, cancelled_on) on public.event_series_exceptions
   to anon, authenticated;
@@ -211,6 +235,16 @@ grant select (series_id, cancelled_on) on public.event_series_exceptions
 -- Same shape as 0008's list_directory(): is_publisher() in the WHERE, not a
 -- raise, so a non-publisher gets zero rows rather than an error — the
 -- absence of a reason is not itself information worth protecting.
+--
+-- This function is the *only* path to a reason, for publishers too: the
+-- column grant above never included `reason`, so a publisher's own
+-- `.select('reason')` — or a bare `.select()` / `.select('*')` — against
+-- the table fails with 42501 exactly like anon's does. `authenticated`
+-- does retain table-level INSERT and UPDATE including `reason` (RLS-gated
+-- to publishers by "publishers write exceptions"), so a publisher can set
+-- a reason but must come back through this RPC to read it — an insert or
+-- update against this table must not project `reason`, or use a bare
+-- `.select()`, in its own response.
 create or replace function public.list_series_exceptions(target uuid)
 returns table (cancelled_on date, reason text) as $$
   select e.cancelled_on, e.reason
