@@ -454,6 +454,13 @@ export type Database = {
           titre: string
         }[]
       }
+      list_series_exceptions: {
+        Args: { target: string }
+        Returns: {
+          cancelled_on: string
+          reason: string
+        }[]
+      }
       reinstate_member: { Args: { target: string }; Returns: undefined }
       set_member_role: {
         Args: { new_role: string; target: string }

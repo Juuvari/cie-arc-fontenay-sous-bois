@@ -13,6 +13,7 @@ const IN_A_WEEK = new Date(Date.now() + 7 * 86_400_000).toISOString()
 
 let publicSeriesId: string
 let membersSeriesId: string
+let draftSeriesId: string
 
 /**
  * Seeds one row at every rung of the ladder, for both tables. The rows a
@@ -75,11 +76,22 @@ async function seedAgenda() {
         season_start: '2026-09-01',
         season_end: '2027-06-30',
       },
+      {
+        title: 'Entraînement en préparation',
+        category_slug: 'entrainement',
+        visibility: 'brouillon',
+        weekday: 5,
+        starts_time: '18:00',
+        ends_time: '20:30',
+        season_start: '2026-09-01',
+        season_end: '2027-06-30',
+      },
     ])
     .select('id, visibility')
 
   publicSeriesId = series!.find((s) => s.visibility === 'public')!.id
   membersSeriesId = series!.find((s) => s.visibility === 'membres')!.id
+  draftSeriesId = series!.find((s) => s.visibility === 'brouillon')!.id
 
   await admin.from('event_series_exceptions').insert([
     { series_id: publicSeriesId, cancelled_on: '2026-12-22', reason: 'Vacances' },
@@ -245,6 +257,43 @@ describe('an approved member', () => {
         .eq('id', publicSeriesId)
         .select()
       expect(deleted ?? []).toEqual([])
+
+      // Same WITH CHECK requirement as events, on event_series' own INSERT.
+      expect(
+        (await client.from('event_series').insert({
+          title: 'Intrus',
+          category_slug: 'entrainement',
+          visibility: 'public',
+          weekday: 6,
+          starts_time: '18:00',
+          season_start: '2026-09-01',
+          season_end: '2027-06-30',
+        })).error,
+      ).not.toBeNull()
+
+      expect(
+        (await client.from('event_series_exceptions').insert({
+          series_id: publicSeriesId,
+          cancelled_on: '2027-02-01',
+        })).error,
+      ).not.toBeNull()
+
+      // Exceptions DELETE has no WITH CHECK either — the same mechanism as
+      // the events DELETE above, exercised against exceptions directly so a
+      // weakened USING on "publishers write exceptions" cannot let a
+      // non-publisher erase every cancellation row unnoticed. The RETURNING
+      // list is deliberately narrowed to the columns the column grant
+      // permits (series_id, cancelled_on) — `.select()`'s implicit `*`
+      // would ask for `reason` too, which authenticated cannot read at all,
+      // and that permission error would mask the USING-clause bug under
+      // test with an unrelated one.
+      const { data: deletedException } = await client
+        .from('event_series_exceptions')
+        .delete()
+        .eq('series_id', publicSeriesId)
+        .eq('cancelled_on', '2026-12-22')
+        .select('series_id, cancelled_on')
+      expect(deletedException ?? []).toEqual([])
     } finally {
       await deleteUser(userId)
     }
@@ -312,6 +361,115 @@ describe('a publisher', () => {
     } finally {
       await deleteUser(userId)
     }
+  })
+
+  // The admin write path Task 7 depends on: a publisher reading a draft
+  // series (the forbidden row an ordinary member never sees, proving this
+  // is the publisher-only read and not the public/members' one), and
+  // creating both a series and an exception on it end to end.
+  it('reads a draft series and creates a series with an exception', async () => {
+    const { client, userId } = await createPublisherClient()
+    try {
+      const { data: drafts } = await client.from('event_series').select('title')
+      expect(titlesOf(drafts)).toContain('Entraînement en préparation')
+
+      const { data: created, error: insertError } = await client
+        .from('event_series')
+        .insert({
+          title: 'Série créée par un auteur',
+          category_slug: 'entrainement',
+          weekday: 1,
+          starts_time: '18:00',
+          season_start: '2026-09-01',
+          season_end: '2027-06-30',
+        })
+        .select('id')
+      expect(insertError).toBeNull()
+      const seriesId = created![0].id
+
+      const { error: exceptionError } = await client
+        .from('event_series_exceptions')
+        .insert({ series_id: seriesId, cancelled_on: '2026-11-01', reason: 'Test' })
+      expect(exceptionError).toBeNull()
+
+      await client.from('event_series').delete().eq('id', seriesId)
+    } finally {
+      await deleteUser(userId)
+    }
+  })
+})
+
+describe('exception reason visibility', () => {
+  // publicSeriesId's 2026-12-22 exception carries reason: 'Vacances', seeded
+  // in seedAgenda(). Every test below either reads it through the column
+  // grant or through list_series_exceptions() — never both, and the
+  // non-publisher test below relies on this row existing so an empty result
+  // cannot pass for the wrong reason.
+
+  it('lets anyone read cancelled_on but refuses reason at the column grant', async () => {
+    const anon = anonClient()
+    const { error: reasonError } = await anon
+      .from('event_series_exceptions')
+      .select('reason')
+      .eq('series_id', publicSeriesId)
+    expect(reasonError).not.toBeNull()
+
+    const { data, error } = await anon
+      .from('event_series_exceptions')
+      .select('cancelled_on')
+      .eq('series_id', publicSeriesId)
+    expect(error).toBeNull()
+    expect((data ?? []).map((r) => r.cancelled_on)).toContain('2026-12-22')
+  })
+
+  it('refuses reason to an approved member too — the column grant is not role-scoped by membership', async () => {
+    const { client, userId } = await approvedMember()
+    try {
+      const { error } = await client
+        .from('event_series_exceptions')
+        .select('reason')
+        .eq('series_id', publicSeriesId)
+      expect(error).not.toBeNull()
+    } finally {
+      await deleteUser(userId)
+    }
+  })
+
+  it('gives a publisher the reason through list_series_exceptions', async () => {
+    const { client, userId } = await createPublisherClient()
+    try {
+      const { data, error } = await client.rpc('list_series_exceptions', {
+        target: publicSeriesId,
+      })
+      expect(error).toBeNull()
+      expect(data ?? []).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ cancelled_on: '2026-12-22', reason: 'Vacances' }),
+        ]),
+      )
+    } finally {
+      await deleteUser(userId)
+    }
+  })
+
+  it('gives an approved non-publisher nothing from list_series_exceptions, even though a reason row exists', async () => {
+    const { client, userId } = await approvedMember()
+    try {
+      const { data, error } = await client.rpc('list_series_exceptions', {
+        target: publicSeriesId,
+      })
+      expect(error).toBeNull()
+      expect(data ?? []).toEqual([])
+    } finally {
+      await deleteUser(userId)
+    }
+  })
+
+  it('refuses an anonymous caller execute on list_series_exceptions entirely', async () => {
+    const { error } = await anonClient().rpc('list_series_exceptions', {
+      target: publicSeriesId,
+    })
+    expect(error).not.toBeNull()
   })
 })
 

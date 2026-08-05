@@ -90,7 +90,12 @@ create trigger event_series_touch_updated_at
   before update on public.event_series
   for each row execute function public.touch_updated_at();
 
--- School holidays and ad-hoc closures. `reason` is shown to admins only.
+-- School holidays and ad-hoc closures. `reason` is restricted to publishers:
+-- the table grant below excludes it for anon/authenticated, and
+-- list_series_exceptions() is the only path that returns it, gated by
+-- is_publisher(). Column grants are per-role and `authenticated` covers
+-- every member, so no column grant alone could express "publishers only" —
+-- hence the security-definer function rather than a wider column grant.
 create table public.event_series_exceptions (
   series_id uuid not null
     references public.event_series on delete cascade,
@@ -193,3 +198,30 @@ create policy "publishers write exceptions"
   on public.event_series_exceptions for all to authenticated
   using (public.is_publisher())
   with check (public.is_publisher());
+
+-- `reason` is narrowed below the table-level grant already issued above.
+-- anon/authenticated keep only the columns the public agenda needs
+-- (cancelled_on, via series_id for the join); service_role's full SELECT
+-- from the grant above is untouched. `reason` reaches a caller only through
+-- list_series_exceptions(), which checks is_publisher() itself.
+revoke select on public.event_series_exceptions from anon, authenticated;
+grant select (series_id, cancelled_on) on public.event_series_exceptions
+  to anon, authenticated;
+
+-- Same shape as 0008's list_directory(): is_publisher() in the WHERE, not a
+-- raise, so a non-publisher gets zero rows rather than an error — the
+-- absence of a reason is not itself information worth protecting.
+create or replace function public.list_series_exceptions(target uuid)
+returns table (cancelled_on date, reason text) as $$
+  select e.cancelled_on, e.reason
+  from public.event_series_exceptions e
+  where e.series_id = target
+    and public.is_publisher()
+  order by e.cancelled_on;
+$$ language sql stable security definer set search_path = public, pg_catalog;
+
+-- Functions are executable by PUBLIC by default. Leaving that in place is
+-- the same class of default that produced cycle 1's open-signup privilege
+-- escalation.
+revoke execute on function public.list_series_exceptions(uuid) from public, anon;
+grant execute on function public.list_series_exceptions(uuid) to authenticated;
