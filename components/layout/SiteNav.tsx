@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { NAV_ITEMS, isActive } from '@/lib/nav'
+import { AccountControl } from './AccountControl'
 
 // Kept as its own small client component rather than making SiteHeader (or
 // MobileMenu's parent) a client component wholesale — usePathname is the
@@ -30,6 +31,9 @@ export function SiteNav() {
             </li>
           )
         })}
+        <li>
+          <AccountControl />
+        </li>
       </ul>
     </nav>
   )

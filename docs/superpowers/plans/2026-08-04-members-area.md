@@ -220,7 +220,15 @@ async function approvedMember() {
 }
 
 describe('list_directory', () => {
-  it('returns nothing to a pending member', async () => {
+  // Both of the next two tests seed a genuine approved member first, and
+  // that bystander is the entire point. Without one, the table holds only
+  // the unauthorised caller, so list_directory's `p.status = 'approved'`
+  // filter returns [] on its own — and the test passes just as happily
+  // with is_approved_member() stripped from the WHERE. It would assert
+  // "nothing exists to return", not "the gate refused me". The step 6
+  // negative control caught exactly that, which is what it is for.
+  it('returns nothing to a pending member even when the directory is not empty', async () => {
+    const bystander = await approvedMember()
     // createMemberClient leaves status at its 'pending' default.
     const { client, userId } = await createMemberClient()
     try {
@@ -229,10 +237,12 @@ describe('list_directory', () => {
       expect(data).toEqual([])
     } finally {
       await deleteUser(userId)
+      await deleteUser(bystander.userId)
     }
   })
 
-  it('returns nothing to a suspended member', async () => {
+  it('returns nothing to a suspended member even when the directory is not empty', async () => {
+    const bystander = await approvedMember()
     const { client, userId } = await approvedMember()
     await serviceClient().from('profiles').update({ status: 'suspended' }).eq('id', userId)
     try {
@@ -240,6 +250,7 @@ describe('list_directory', () => {
       expect(data).toEqual([])
     } finally {
       await deleteUser(userId)
+      await deleteUser(bystander.userId)
     }
   })
 
@@ -270,6 +281,49 @@ describe('list_directory', () => {
       // absent from a rendered page.
       expect(row.phone).toBeNull()
       expect(row.email).toContain('@example.test')
+    } finally {
+      await deleteUser(reader.userId)
+      await deleteUser(subject.userId)
+    }
+  })
+
+  // The two tests below cover the other half of the projection. Without
+  // them, replacing `case when p.email_public then u.email::text end` with
+  // a bare `u.email::text` — publishing the address of every member who
+  // opted out — leaves the whole suite green, and so does replacing the
+  // phone CASE with `null::text`. Both mutations were demonstrated against
+  // the first version of this file.
+  it('nulls a hidden email for other members', async () => {
+    const reader = await approvedMember()
+    const subject = await approvedMember()
+    await serviceClient()
+      .from('profiles')
+      .update({ email_public: false })
+      .eq('id', subject.userId)
+
+    try {
+      const { data } = await reader.client.rpc('list_directory')
+      const row = data?.find((r: { id: string }) => r.id === subject.userId)
+      expect(row).toBeTruthy()
+      expect(row.email).toBeNull()
+    } finally {
+      await deleteUser(reader.userId)
+      await deleteUser(subject.userId)
+    }
+  })
+
+  it('returns a shared phone to other members', async () => {
+    const reader = await approvedMember()
+    const subject = await approvedMember()
+    await serviceClient()
+      .from('profiles')
+      .update({ phone: '0102030405', phone_public: true })
+      .eq('id', subject.userId)
+
+    try {
+      const { data } = await reader.client.rpc('list_directory')
+      const row = data?.find((r: { id: string }) => r.id === subject.userId)
+      expect(row.phone).toBe('0102030405')
     } finally {
       await deleteUser(reader.userId)
       await deleteUser(subject.userId)
@@ -337,21 +391,26 @@ describe('set_member_titles', () => {
   })
 
   it('accepts NULL to clear a title and rejects an unknown value', async () => {
-    const { userId } = await approvedMember()
-    const admin = serviceClient()
-    await admin.from('profiles').update({ role: 'admin' }).eq('id', userId)
+    const { client, userId } = await approvedMember()
 
-    // Called through the service role only to exercise the validation
-    // branches; the authorisation branch is covered by the test above.
+    // Promote them with the service role, then call the function as
+    // themselves. The service role cannot make this call: it holds no
+    // execute grant (0008 grants it to `authenticated` only, following
+    // 0005), and its JWT carries no `sub`, so auth.uid() is null and
+    // is_admin() is false. The session established before the promotion is
+    // still the right caller — is_admin() reads the profiles row at call
+    // time, not a claim baked into the token.
+    await serviceClient().from('profiles').update({ role: 'admin' }).eq('id', userId)
+
     try {
-      const cleared = await admin.rpc('set_member_titles', {
+      const cleared = await client.rpc('set_member_titles', {
         target: userId,
         new_bureau_role: null,
         new_titre: null,
       })
       expect(cleared.error).toBeNull()
 
-      const rejected = await admin.rpc('set_member_titles', {
+      const rejected = await client.rpc('set_member_titles', {
         target: userId,
         new_bureau_role: 'grand-manitou',
         new_titre: null,
@@ -367,9 +426,11 @@ describe('set_member_titles', () => {
 - [ ] **Step 5: Run them and confirm they pass**
 
 Run: `npm test -- tests/rls/directory.test.ts`
-Expected: PASS — 9 tests. Total unit/RLS becomes **162**.
+Expected: PASS — 11 tests. Total unit/RLS becomes **164**.
 
 - [ ] **Step 6: Run the negative control**
+
+This is a temporary local edit followed by a reset and a restore — it is **not** an exception to the Global Constraint against editing applied migrations, which is about amending a migration that has shipped. Nothing here is committed in the broken state.
 
 Edit `0008` to remove `and public.is_approved_member()` from `list_directory`'s `WHERE`, then:
 
@@ -377,7 +438,13 @@ Edit `0008` to remove `and public.is_approved_member()` from `list_directory`'s 
 npx supabase db reset && npm test -- tests/rls/directory.test.ts
 ```
 
-Expected: **FAIL** — "returns nothing to a pending member" and "returns nothing to a suspended member" both fail, because the rows now come back.
+Expected: **FAIL** — both "even when the directory is not empty" tests fail, because the bystander they seed now comes back to a caller who should see nothing.
+
+If they still pass, the tests are asserting the wrong thing — almost certainly that the directory is empty rather than that the gate refused. Report it rather than proceeding; a first attempt at this task failed the control for exactly that reason.
+
+**Then run the control a second time, on the projection**, because the gate is not the only thing that can silently stop working. Replace `case when p.email_public then u.email::text end` with a bare `u.email::text` — the mutation that publishes the address of every member who opted out — and confirm `nulls a hidden email for other members` fails. Restore, reset, confirm green.
+
+A gate that refuses the wrong people and a projection that leaks the right people's data are different failures. Control both.
 
 Restore the line, `npx supabase db reset`, re-run, confirm 9 pass, and confirm `git diff` shows the line back. **A security test that passes with the security removed manufactures confidence rather than providing it — if the control does not fire, the test is wrong, not the control.**
 
@@ -549,7 +616,7 @@ export function titreLabel(slug: string | null): string | null {
 - [ ] **Step 4: Run it and confirm it passes**
 
 Run: `npm test -- tests/unit/club-titles.test.ts`
-Expected: PASS — 5 tests. Total unit/RLS becomes **167**.
+Expected: PASS — 5 tests. Total unit/RLS becomes **169**.
 
 - [ ] **Step 5: Commit**
 
@@ -586,7 +653,7 @@ export async function createApprovedMember(
   password: string,
   displayName: string,
 ): Promise<string> {
-  const admin = serviceClient()
+  assertLocalSupabase()
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password,
@@ -608,7 +675,7 @@ export async function createApprovedMember(
 }
 ```
 
-If `serviceClient` is not already exported or defined in that file, reuse whatever privileged client the existing `createPublisher` uses rather than creating a second one.
+`admin` and `assertLocalSupabase` already exist at module scope in that file — use them, do not create a second privileged client. `deletePublisher(id)` deletes any auth user regardless of role, so it is the teardown for these too.
 
 - [ ] **Step 2: Write the failing e2e**
 
@@ -640,6 +707,19 @@ async function signIn(page: import('@playwright/test').Page, email: string) {
   await page.getByLabel('Adresse e-mail').fill(email)
   await page.getByLabel('Mot de passe').fill(PASSWORD)
   await page.getByRole('button', { name: 'Se connecter' }).click()
+
+  // Wait for the redirect before anything navigates away. click() resolves
+  // when the event dispatches, not when the server action's redirect and
+  // its Set-Cookie have landed, so a page.goto() straight after this races
+  // the session cookie and fails intermittently.
+  //
+  // signIn() (app/(public)/connexion/actions.ts) always redirects to
+  // /admin/articles regardless of role. A plain member is not a publisher,
+  // so they land on the admin gate's "Accès réservé" screen rather than any
+  // admin content — the URL is the signal that the redirect completed, not
+  // a claim about what they can see. tests/e2e/auth.spec.ts uses the same
+  // pattern.
+  await expect(page).toHaveURL(/\/admin\/articles/)
 }
 
 test('an approved member reaches the directory and sees another member', async ({ page }) => {
@@ -968,7 +1048,12 @@ test('a member can share a phone number and another member then sees it', async 
   await signIn(page, SUBJECT_EMAIL)
 
   await page.goto('/espace-membres/profil')
-  await page.getByLabel('Téléphone').fill('0102030405')
+  // { exact: true } — Playwright's default is case-insensitive substring
+  // matching, so a bare 'Téléphone' also matches the checkbox labelled
+  // "Afficher mon téléphone aux membres de la compagnie" and trips
+  // strict mode. The copy is a consent decision and stays as it is; the
+  // locator is what gets narrowed.
+  await page.getByLabel('Téléphone', { exact: true }).fill('0102030405')
   await page.getByLabel(/Afficher mon téléphone/).check()
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByRole('status')).toContainText(/enregistr/i)
@@ -986,7 +1071,7 @@ test('a hidden phone number is absent from the response body, not just the page'
 }) => {
   await signIn(page, SUBJECT_EMAIL)
   await page.goto('/espace-membres/profil')
-  await page.getByLabel('Téléphone').fill('0605040302')
+  await page.getByLabel('Téléphone', { exact: true }).fill('0605040302')
   await page.getByLabel(/Afficher mon téléphone/).uncheck()
   await page.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.getByRole('status')).toContainText(/enregistr/i)
@@ -1288,15 +1373,16 @@ test('a publisher sees the administration link', async ({ page }) => {
   try {
     await signIn(page, email)
     await page.goto('/')
-    await page.getByRole('button', { name: /Compte|@/ }).first().click()
+    // createPublisher passes user_metadata.display_name = 'Testeur', which
+    // handle_new_user() copies onto the profile, so that is the account
+    // control's button name for this fixture.
+    await page.getByRole('button', { name: 'Testeur' }).click()
     await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible()
   } finally {
     await deletePublisher(id)
   }
 })
 ```
-
-If `createPublisher` does not set a display name, the account control falls back to the label described in step 3; match the button name accordingly rather than changing the fixture.
 
 - [ ] **Step 2: Run and confirm it fails**
 
@@ -1496,7 +1582,13 @@ test('an admin can award a title and it reaches the database', async ({ page }) 
   const row = page.getByRole('row').filter({ hasText: name })
   await row.getByLabel(new RegExp(`Titre de ${name}`)).selectOption('roy')
 
-  await expect(row).toContainText('Roy')
+  // Not `toContainText('Roy')`: the <select>'s own option list always
+  // contains that text whether or not it is selected, so that assertion is
+  // true before the server action has done anything. It never waits for the
+  // write, and the database read below then races ahead and sees a stale
+  // null. "actuellement Roy" only appears once set_member_titles has
+  // committed and revalidatePath has re-rendered the row.
+  await expect(row).toContainText('actuellement Roy')
 
   const { data } = await admin.from('profiles').select('titre').eq('id', id).single()
   expect(data?.titre).toBe('roy')
@@ -1532,6 +1624,8 @@ export async function setTitles(id: string, bureauRole: string | null, titre: st
 
 In `components/admin/MemberTable.tsx`, add two `<th>` cells (`Fonction`, `Titre`) and two `<td>` cells per row, each a `<select>` following the existing role select exactly: `aria-label={`Fonction de ${member.displayName}`}` and `aria-label={`Titre de ${member.displayName}`}`, `defaultValue={member.bureauRole ?? ''}`, `disabled={isPending}`, and an `onChange` calling the shared `run(...)` helper.
 
+Each select is followed by an `actuellement …` line showing the value currently in the database, mirroring the one the role select already has — it is what makes a failed change visible, and what a test can assert on without matching the select's own option text. Render `aucune` / `aucun` when the field is null.
+
 Each carries an empty first option labelled `Aucune` / `Aucun`, whose value `''` must be converted to `null` before the action is called — the database takes `NULL` to mean "no title", and sending the empty string would fail the CHECK constraint. Options come from `BUREAU_ROLES` and `TITRES`, labelled with `bureauRoleLabel` and `titreLabel`.
 
 Changing either select sends **both** current values, since `set_member_titles` writes both columns in one statement: read the other select's value from the row's data rather than assuming it is unchanged.
@@ -1545,7 +1639,7 @@ Expected: PASS — 9 tests.
 
 Run: `npm test && npm run lint && npm run typecheck && npm run build`, then `npx supabase db reset && npm run test:e2e -- --workers=1`.
 
-Expected totals: **167 unit/RLS, 64 e2e.**
+Expected totals: **169 unit/RLS, 64 e2e.**
 
 ```bash
 git add lib/members.ts app/admin/membres/actions.ts components/admin/MemberTable.tsx tests/e2e/member-admin.spec.ts
