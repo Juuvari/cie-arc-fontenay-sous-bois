@@ -50,7 +50,12 @@ export async function saveEvent(formData: FormData) {
   }
 
   const startsAt = toParisInstant(startsDate, allDay ? '' : startsTime)
-  const endsAt = endsDate ? toParisInstant(endsDate, allDay ? '' : endsTime) : null
+  // A blank end time on a same/other-day end date defaults to the end of
+  // that day, not midnight: leaving "Fin" filled but its time empty is not
+  // the admin asking for the event to end before it starts, so it must not
+  // trip the guard below with a message that misdirects them.
+  const effectiveEndsTime = allDay ? '' : endsTime || '23:59'
+  const endsAt = endsDate ? toParisInstant(endsDate, effectiveEndsTime) : null
 
   if (endsAt && endsAt < startsAt) {
     return { error: 'La fin ne peut pas précéder le début.' }
@@ -69,8 +74,14 @@ export async function saveEvent(formData: FormData) {
   }
 
   if (id) {
-    const { error } = await supabase.from('events').update(row).eq('id', id)
-    if (error) return { error: "L'enregistrement a échoué." }
+    // update() matching zero rows is not a PostgREST error — it happens
+    // silently for e.g. a publisher suspended mid-session, whose write RLS
+    // now refuses. Without .select() and a length check here, that write
+    // falls through to the redirect below and reports success on a change
+    // that never landed. This checks the write's own outcome; it is not a
+    // second copy of the is_publisher() rule, so there is nothing to drift.
+    const { data, error } = await supabase.from('events').update(row).eq('id', id).select('id')
+    if (error || !data?.length) return { error: "L'enregistrement a échoué." }
   } else {
     const { data: existing } = await supabase.from('events').select('slug')
     const slug = suggestEventSlug(title, startsAt, (existing ?? []).map((e) => e.slug))
@@ -98,8 +109,11 @@ export async function deleteEvent(formData: FormData) {
   const id = String(formData.get('id') ?? '')
   if (!id) return { error: 'Événement introuvable.' }
 
-  const { error } = await supabase.from('events').delete().eq('id', id)
-  if (error) return { error: 'La suppression a échoué.' }
+  // Same reasoning as the update branch above: delete() matching zero rows
+  // is not an error, so without .select() a refused delete (e.g. RLS on a
+  // suspended publisher) would redirect as if the row were gone.
+  const { data, error } = await supabase.from('events').delete().eq('id', id).select('id')
+  if (error || !data?.length) return { error: 'La suppression a échoué.' }
 
   revalidatePath('/agenda')
   revalidatePath('/espace-membres/agenda')

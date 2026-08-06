@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { createServerClient } from '@/lib/supabase/server'
 import { EventEditor } from '@/components/admin/EventEditor'
+import { DeleteEventButton } from '@/components/admin/DeleteEventButton'
 import { parisParts } from '@/lib/paris-time'
 import type { TipTapDoc } from '@/lib/tiptap/render'
 
@@ -55,13 +56,21 @@ export default async function EditEventPage({
           categorySlug: event.category_slug,
           content: event.content as unknown as TipTapDoc,
           startsDate: starts.date,
-          startsTime: starts.time,
+          // Left blank rather than showing the stored "00:00" for an
+          // all-day event: the time field is only disabled, not removed
+          // from the form, so a pre-filled "00:00" would silently become
+          // the saved start time the moment "Journée entière" is unchecked
+          // and the admin doesn't happen to touch the field.
+          startsTime: event.all_day ? '' : starts.time,
           endsDate: ends?.date ?? '',
-          endsTime: ends?.time ?? '',
+          endsTime: event.all_day ? '' : (ends?.time ?? ''),
           allDay: event.all_day,
           visibility: event.visibility as 'brouillon' | 'membres' | 'public',
         }}
       />
+      <div className="mt-6">
+        <DeleteEventButton id={event.id} title={event.title} />
+      </div>
     </>
   )
 }

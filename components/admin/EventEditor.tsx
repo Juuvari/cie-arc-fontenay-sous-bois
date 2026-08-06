@@ -4,7 +4,7 @@ import { useActionState, useState } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { editorExtensions } from '@/lib/tiptap/extensions'
 import { EditorToolbar } from './EditorToolbar'
-import { saveEvent, deleteEvent } from '@/app/admin/agenda/actions'
+import { saveEvent } from '@/app/admin/agenda/actions'
 import type { TipTapDoc } from '@/lib/tiptap/render'
 
 export type EventCategory = { slug: string; label: string }
@@ -39,7 +39,6 @@ export function EventEditor({
   const [visibility, setVisibility] = useState<'brouillon' | 'membres' | 'public'>(
     initial?.visibility ?? 'brouillon',
   )
-  const [title, setTitle] = useState(initial?.title ?? '')
 
   const editor = useEditor({
     extensions: editorExtensions,
@@ -70,7 +69,7 @@ export function EventEditor({
 
       <label className="flex flex-col gap-1">
         <span className="label-caps text-foret">Titre</span>
-        <input name="title" required value={title} onChange={(e) => setTitle(e.target.value)}
+        <input name="title" required defaultValue={initial?.title}
           className="rounded-sm border border-foret/25 px-3 py-2 text-lg" />
       </label>
 
@@ -124,7 +123,7 @@ export function EventEditor({
 
       <div className="flex flex-wrap gap-4">
         <label className="flex flex-col gap-1">
-          <span className="label-caps text-foret">Fin</span>
+          <span className="label-caps text-foret">Date de fin</span>
           <input type="date" name="endsDate" defaultValue={initial?.endsDate}
             className="rounded-sm border border-foret/25 px-3 py-2" />
         </label>
@@ -157,34 +156,10 @@ export function EventEditor({
       {state.error && <p role="alert" className="text-sm text-alerte">{state.error}</p>}
       {state.saved && <p role="status" className="text-sm text-foret">Événement enregistré.</p>}
 
-      <div className="flex items-center gap-6">
-        <button type="submit" disabled={pending}
-          className="label-caps self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60">
-          {pending ? 'Enregistrement…' : 'Enregistrer'}
-        </button>
-
-        {initial?.id && (
-          <form
-            action={async (formData) => {
-              await deleteEvent(formData)
-            }}
-          >
-            <input type="hidden" name="id" value={initial.id} />
-            <button
-              type="submit"
-              className="label-caps text-secondaire hover:text-foret"
-              // Cycle 1 shipped a one-click destructive "Refuser" on the member
-              // screen and it was a review finding. Naming the target is the
-              // difference between a confirmation and a speed bump.
-              onClick={(e) => {
-                if (!confirm(`Supprimer définitivement « ${title} » ?`)) e.preventDefault()
-              }}
-            >
-              Supprimer
-            </button>
-          </form>
-        )}
-      </div>
+      <button type="submit" disabled={pending}
+        className="label-caps self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60">
+        {pending ? 'Enregistrement…' : 'Enregistrer'}
+      </button>
     </form>
   )
 }

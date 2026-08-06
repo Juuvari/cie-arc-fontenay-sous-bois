@@ -327,7 +327,9 @@ test('a publisher creates a public event and it appears on the agenda', async ({
     await page.goto('/admin/agenda/nouveau')
 
     await page.getByLabel('Titre').fill(title)
-    await page.getByLabel('Date').fill('2027-05-15')
+    // exact: true, not a label rename: "Date" is a substring of "Date de
+    // fin" too, so without it getByLabel resolves to both fields.
+    await page.getByLabel('Date', { exact: true }).fill('2027-05-15')
     await page.getByLabel('Heure de début').fill('09:00')
     await page.getByLabel('Lieu').fill('Stade Le Tiec')
     await page.getByLabel('Catégorie').selectOption('concours')
@@ -344,5 +346,89 @@ test('a publisher creates a public event and it appears on the agenda', async ({
   } finally {
     await admin.from('events').delete().eq('title', title)
     await deletePublisher(id)
+  }
+})
+
+test('a publisher edits an event and the new title replaces the old one', async ({ page }) => {
+  const email = `agenda-editeur-${Date.now()}@example.test`
+  const originalTitle = `Avant modification ${Date.now()}`
+  const updatedTitle = `Après modification ${Date.now()}`
+  const slug = `agenda-edit-${Date.now()}`
+  const publisherId = await createPublisher(email, PASSWORD)
+
+  const { data: inserted, error } = await admin
+    .from('events')
+    .insert({
+      slug,
+      title: originalTitle,
+      category_slug: 'concours',
+      visibility: 'public',
+      place: '',
+      excerpt: '',
+      starts_at: '2027-06-15T08:00:00Z',
+    })
+    .select('id')
+    .single()
+  if (error) throw error
+
+  try {
+    await signIn(page, email)
+    await page.goto(`/admin/agenda/${inserted.id}`)
+    await page.getByLabel('Titre').fill(updatedTitle)
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    // The list, not the form: proves the row was actually rewritten rather
+    // than that the input still holds what was just typed into it.
+    await expect(page).toHaveURL(/\/admin\/agenda$/)
+    await expect(page.getByText(updatedTitle)).toBeVisible()
+    await expect(page.getByText(originalTitle)).toHaveCount(0)
+  } finally {
+    await admin.from('events').delete().eq('id', inserted.id)
+    await deletePublisher(publisherId)
+  }
+})
+
+test('a publisher deletes an event and it disappears from the list and the database', async ({
+  page,
+}) => {
+  const email = `agenda-suppresseur-${Date.now()}@example.test`
+  const title = `À supprimer ${Date.now()}`
+  const slug = `agenda-delete-${Date.now()}`
+  const publisherId = await createPublisher(email, PASSWORD)
+
+  const { data: inserted, error } = await admin
+    .from('events')
+    .insert({
+      slug,
+      title,
+      category_slug: 'concours',
+      visibility: 'public',
+      place: '',
+      excerpt: '',
+      starts_at: '2027-06-16T08:00:00Z',
+    })
+    .select('id')
+    .single()
+  if (error) throw error
+
+  try {
+    await signIn(page, email)
+    await page.goto(`/admin/agenda/${inserted.id}`)
+
+    // The confirm() dialog names the event; accepting it is what proves the
+    // button is the real delete, not just any submit on the page.
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: 'Supprimer' }).click()
+
+    await expect(page).toHaveURL(/\/admin\/agenda$/)
+    await expect(page.getByText(title)).toHaveCount(0)
+
+    // The database, not just the screen: a row hidden by the UI but still
+    // present would pass the assertion above and be a leak.
+    const { data: remaining } = await admin.from('events').select('id').eq('id', inserted.id)
+    expect(remaining ?? []).toHaveLength(0)
+  } finally {
+    await admin.from('events').delete().eq('id', inserted.id)
+    await deletePublisher(publisherId)
   }
 })
