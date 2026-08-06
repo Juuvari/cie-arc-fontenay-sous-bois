@@ -508,3 +508,54 @@ test('unchecking "Journée entière" without typing a time is rejected, not defa
     await deletePublisher(publisherId)
   }
 })
+
+test('a publisher creates a series, and cancelling a date removes that occurrence', async ({
+  page,
+}) => {
+  const email = `agenda-serie-${Date.now()}@example.test`
+  const title = `Entraînement créé ${Date.now()}`
+  const id = await createPublisher(email, PASSWORD)
+  try {
+    await signIn(page, email)
+    await page.goto('/admin/agenda/series/nouveau')
+
+    await page.getByLabel('Titre').fill(title)
+    await page.getByLabel('Jour').selectOption('2') // mardi
+    await page.getByLabel('Heure de début').fill('18:00')
+    await page.getByLabel('Heure de fin').fill('20:30')
+    await page.getByLabel('Début de saison').fill('2027-09-01')
+    await page.getByLabel('Fin de saison').fill('2027-09-30')
+    await page.getByLabel('Catégorie').selectOption('entrainement')
+    await page.getByLabel('Visibilité').selectOption('public')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page).toHaveURL(/\/admin\/agenda$/)
+
+    // September 2027 has Tuesdays on the 7th, 14th, 21st and 28th.
+    await page.goto('/agenda?mois=2027-09')
+    await expect(page.getByText(title)).toHaveCount(4)
+
+    // Cancel one and confirm the calendar loses exactly that occurrence.
+    await page.goto('/admin/agenda')
+    await page.getByRole('link', { name: title }).click()
+    await page.getByLabel('Date à annuler').fill('2027-09-14')
+    await page.getByRole('button', { name: 'Annuler cette date' }).click()
+
+    // addSeriesException redirects back to this same edit page, so its URL
+    // never changes — waiting on the newly rendered exception is what proves
+    // the round trip (insert, then the redirect's fresh render) actually
+    // landed before navigating away. Without this, the next page.goto()
+    // tears down the document while the server action's fetch is still
+    // in flight and silently drops it: reproduced live against this exact
+    // saveEvent/addSeriesException pattern — an immediate goto() after
+    // click(), with no wait, loses the write 100% of the time in this
+    // environment, for every server-action form in this file alike.
+    await expect(page.getByText('mardi 14 septembre 2027')).toBeVisible()
+
+    await page.goto('/agenda?mois=2027-09')
+    await expect(page.getByText(title)).toHaveCount(3)
+  } finally {
+    await admin.from('event_series').delete().eq('title', title)
+    await deletePublisher(id)
+  }
+})
