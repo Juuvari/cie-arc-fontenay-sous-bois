@@ -592,45 +592,70 @@ test('a publisher removes a cancelled date and the suppressed occurrence reappea
   const seriesId = inserted.id
 
   // November 2027's Tuesdays: 2nd, 9th, 16th, 23rd, 30th — five in total.
-  const { error: exceptionError } = await admin
-    .from('event_series_exceptions')
-    .insert({ series_id: seriesId, cancelled_on: '2027-11-09' })
+  // Two cancelled dates, not one: with a single exception, "removed the row
+  // the form asked for" and "removed some row of this series" are the same
+  // observation. A second, untouched exception is what lets the assertions
+  // below tell those apart — removeSeriesException filtering on series_id
+  // alone, or deleting the wrong row, would still pass a single-exception
+  // version of this test. The row under test (16 November) is deliberately
+  // *not* the earliest of the two (9 November): a bug that deletes "the
+  // earliest exception for this series" regardless of the requested date
+  // would, if this test asked to remove the earliest one, delete the right
+  // row by accident and the test would never notice.
+  const { error: exceptionError } = await admin.from('event_series_exceptions').insert([
+    { series_id: seriesId, cancelled_on: '2027-11-09' },
+    { series_id: seriesId, cancelled_on: '2027-11-16' },
+  ])
   if (exceptionError) throw exceptionError
 
   try {
-    // Baseline: the seeded exception really does suppress one occurrence,
-    // so the count going back to 5 below is meaningful and not just "the
-    // series was always at 5".
+    // Baseline: both seeded exceptions really do suppress an occurrence
+    // each, so the counts below are meaningful and not just "the series was
+    // always at that count".
     await page.goto('/agenda?mois=2027-11')
-    await expect(page.getByText(title)).toHaveCount(4)
+    await expect(page.getByText(title)).toHaveCount(3)
 
     await signIn(page, email)
     await page.goto(`/admin/agenda/series/${seriesId}`)
-    await expect(page.getByText('mardi 9 novembre 2027')).toBeVisible()
+    const rowToRemove = page.locator('li').filter({ hasText: 'mardi 16 novembre 2027' })
+    const rowToKeep = page.locator('li').filter({ hasText: 'mardi 9 novembre 2027' })
+    await expect(rowToRemove).toBeVisible()
+    await expect(rowToKeep).toBeVisible()
 
-    await page.getByRole('button', { name: 'Retirer' }).click()
+    // Scoped to the 16 November row specifically: with two "Retirer"
+    // buttons on the page, an unscoped getByRole('button', { name:
+    // 'Retirer' }) would resolve to whichever renders first, which is *not*
+    // the row under test here — exactly the ambiguity this test exists to
+    // rule out.
+    await rowToRemove.getByRole('button', { name: 'Retirer' }).click()
 
     // Same redirect-to-self shape as addSeriesException: the URL doesn't
     // change, so the wait is on the list settling into its post-removal
     // state, not on navigation. Skipping this is exactly the race the
     // "cancelling a date" test above documents — an immediate goto() would
     // race the in-flight removal and could tear it down mid-flight.
-    await expect(page.getByText('Aucune date annulée.')).toBeVisible()
+    await expect(rowToRemove).toHaveCount(0)
+    // The surviving exception must still be there, not just "something is
+    // still there": this is the other half of the discrimination — a wrong
+    // target would have left 16 November and removed 9 November instead.
+    await expect(rowToKeep).toBeVisible()
 
     // The database, not just the screen: a row hidden by the UI but still
-    // present would still pass a screen-only assertion.
+    // present would still pass a screen-only assertion. Checked by date,
+    // not just by count, so a swap (deleted 9 Nov, kept 16 Nov) would fail
+    // this even though the count alone would not distinguish it.
     const { data: remaining } = await admin
       .from('event_series_exceptions')
-      .select('series_id, cancelled_on')
+      .select('cancelled_on')
       .eq('series_id', seriesId)
-    expect(remaining ?? []).toHaveLength(0)
+    expect((remaining ?? []).map((r) => r.cancelled_on)).toEqual(['2027-11-09'])
 
-    // The point of this test: this could not read 5 unless the removal
-    // actually reached the database and expandSeries stopped excluding
-    // 9 November — the exact assertion that could not be true before the
-    // write, the other half of the pair with the test above.
+    // The point of this test: this could not read exactly 4 — 16 November's
+    // occurrence back, 9 November's still suppressed — unless the removal
+    // targeted the requested row and no other. expandSeries honouring the
+    // surviving exception is what keeps this from reading 5.
     await page.goto('/agenda?mois=2027-11')
-    await expect(page.getByText(title)).toHaveCount(5)
+    await expect(page.getByText(title)).toHaveCount(4)
   } finally {
     await admin.from('event_series').delete().eq('id', seriesId)
     await deletePublisher(publisherId)
