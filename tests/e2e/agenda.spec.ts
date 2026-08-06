@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import {
   createApprovedMember,
   createPendingMember,
+  createPublisher,
   createSuspendedAuthor,
   deletePublisher,
 } from './fixtures'
@@ -315,4 +316,33 @@ test('a multi-week event appears on every month it spans, and not beyond', async
   // Negative control: a month the event does not touch.
   await page.goto('/agenda?mois=2027-07')
   await expect(page.getByText(SPANNING_TITLE)).toHaveCount(0)
+})
+
+test('a publisher creates a public event and it appears on the agenda', async ({ page }) => {
+  const email = `agenda-auteur-${Date.now()}@example.test`
+  const title = `Concours créé ${Date.now()}`
+  const id = await createPublisher(email, PASSWORD)
+  try {
+    await signIn(page, email)
+    await page.goto('/admin/agenda/nouveau')
+
+    await page.getByLabel('Titre').fill(title)
+    await page.getByLabel('Date').fill('2027-05-15')
+    await page.getByLabel('Heure de début').fill('09:00')
+    await page.getByLabel('Lieu').fill('Stade Le Tiec')
+    await page.getByLabel('Catégorie').selectOption('concours')
+    await page.getByLabel('Visibilité').selectOption('public')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    // The list, not the form: proves the row reached the database rather
+    // than that the input still holds what was typed.
+    await expect(page).toHaveURL(/\/admin\/agenda$/)
+    await expect(page.getByText(title)).toBeVisible()
+
+    await page.goto('/agenda?mois=2027-05')
+    await expect(page.getByText(title)).toBeVisible()
+  } finally {
+    await admin.from('events').delete().eq('title', title)
+    await deletePublisher(id)
+  }
 })
