@@ -23,6 +23,8 @@ const MEMBERS_PLACE = `Salle du bureau ${STAMP}`
 const MEMBERS_EXCERPT = `Ordre du jour confidentiel ${STAMP}`
 const DRAFT_SLUG = `agenda-brouillon-${STAMP}`
 const DRAFT_TITLE = `Idée de concours ${STAMP}`
+const DRAFT_PLACE = `Local matériel ${STAMP}`
+const DRAFT_EXCERPT = `Brouillon non publié ${STAMP}`
 const SPANNING_SLUG = `agenda-prix-general-${STAMP}`
 const SPANNING_TITLE = `Prix général ${STAMP}`
 
@@ -48,7 +50,7 @@ const FIXED_MONTH_LABEL = 'janvier 2027'
 // slugs stay meaningful on the list/grid pages, where nothing should ever
 // render a link to an event a given caller can't see.
 const MEMBERS_SECRETS = [MEMBERS_TITLE, MEMBERS_PLACE, MEMBERS_EXCERPT]
-const DRAFT_SECRETS = [DRAFT_TITLE]
+const DRAFT_SECRETS = [DRAFT_TITLE, DRAFT_PLACE, DRAFT_EXCERPT]
 const FORBIDDEN = [...MEMBERS_SECRETS, MEMBERS_SLUG, ...DRAFT_SECRETS, DRAFT_SLUG]
 
 const admin = createClient(
@@ -101,8 +103,8 @@ test.beforeAll(async () => {
       title: DRAFT_TITLE,
       category_slug: 'concours',
       visibility: 'brouillon',
-      place: '',
-      excerpt: '',
+      place: DRAFT_PLACE,
+      excerpt: DRAFT_EXCERPT,
       starts_at: FIXED_MONTH_INSTANT,
     },
     // Coverage debt (task 3): the query filters on overlap, not start time,
@@ -193,11 +195,19 @@ async function assertDetailPagesAre404AndLeakFree(page: Page) {
 }
 
 async function assertMembersAgendaHasNoLeak(page: Page, label: string) {
-  const body = await (await page.request.get('/espace-membres/agenda')).text()
+  // Must carry ?mois=: this page defaults to the current Paris month like
+  // /agenda does, and the fixtures are pinned to FIXED_MONTH. Without this
+  // parameter the seeded rows are never inside the queried window and every
+  // caller passes regardless of what the page does — confirmed live: a
+  // mutation making 'membres' events world-readable left this helper silent
+  // until ?mois= was added (see task-5-report.md's "Important A").
+  const body = await (
+    await page.request.get(`/espace-membres/agenda?mois=${FIXED_MONTH}`)
+  ).text()
   for (const forbidden of FORBIDDEN) {
     expect(
       body,
-      `/espace-membres/agenda (${label}) must not contain "${forbidden}"`,
+      `/espace-membres/agenda?mois=${FIXED_MONTH} (${label}) must not contain "${forbidden}"`,
     ).not.toContain(forbidden)
   }
 }
@@ -271,8 +281,18 @@ test('the grid view shows a seeded event in the month it was seeded for', async 
 test('a malformed month parameter falls back to the current month instead of erroring', async ({
   page,
 }) => {
-  await page.goto('/agenda?mois=septembre')
-  await expect(page.getByText(parisMonthLabel(new Date()))).toBeVisible()
+  // The list view (the default) renders no current-month heading at all —
+  // only the previous/next links in Agenda.tsx's toolbar, and MonthGrid's
+  // <caption> is the one element that actually names the month being
+  // shown. Asserting on it (rather than, say, `getByText` of the month
+  // label anywhere on the list view) is what makes this test discriminate:
+  // a first draft asserted the *list* view's page text against this same
+  // label and passed even when the fallback was mutated to return next
+  // month, because the toolbar's "previous month" link then read exactly
+  // the asserted string. Verified live — see task-5-report.md's "Important
+  // B" for the mutation and its (correct) failure.
+  await page.goto('/agenda?vue=grille&mois=septembre')
+  await expect(page.locator('table caption')).toHaveText(parisMonthLabel(new Date()))
 })
 
 test('the agenda is reachable from the main navigation', async ({ page }) => {
