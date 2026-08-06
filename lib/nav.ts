@@ -5,6 +5,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Tradition', href: '/tradition-et-chevalerie' },
   { label: 'Pratiquer', href: '/pratiquer' },
   { label: 'Actualités', href: '/actualites' },
+  { label: 'Agenda', href: '/agenda' },
   { label: 'Galerie', href: '/galerie' },
   { label: 'Contact', href: '/contacts' },
 ]
