@@ -20,11 +20,15 @@ const iso = (o: { startsAt: Date }) => o.startsAt.toISOString()
 describe('expandSeries', () => {
   it('produces one occurrence per matching weekday in the window', () => {
     const out = expandSeries(TUESDAYS, [], new Date('2026-09-01T00:00:00Z'), new Date('2026-09-30T23:59:59Z'))
-    // September 2026: Tuesdays fall on the 1st, 8th, 15th, 22nd and 29th.
-    expect(out).toHaveLength(5)
-    expect(out.map((o) => o.startsAt.getTime())).toEqual(
-      [...out.map((o) => o.startsAt.getTime())].sort((a, b) => a - b),
-    )
+    // September 2026: Tuesdays fall on the 1st, 8th, 15th, 22nd and 29th,
+    // all at 18h00 Paris time (UTC+2 in September).
+    expect(out.map(iso)).toEqual([
+      '2026-09-01T16:00:00.000Z',
+      '2026-09-08T16:00:00.000Z',
+      '2026-09-15T16:00:00.000Z',
+      '2026-09-22T16:00:00.000Z',
+      '2026-09-29T16:00:00.000Z',
+    ])
   })
 
   it('keeps 18h00 local across the October clock change', () => {

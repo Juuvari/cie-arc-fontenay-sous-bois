@@ -83,7 +83,10 @@ function compare(a: CivilDate, b: CivilDate): number {
 }
 
 /**
- * Expand a rule into dated occurrences overlapping [from, to].
+ * Expand a rule into dated occurrences whose start falls in the half-open
+ * range [from, to) — `from` inclusive, `to` exclusive. This filters on
+ * `startsAt` only: an occurrence already in progress at `from` (for example
+ * a session running 18h00–20h30 with `from` at 19h00) is not returned.
  *
  * Season boundaries are inclusive at both ends. Pure: same arguments, same
  * result, no clock read, no database.

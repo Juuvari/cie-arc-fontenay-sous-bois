@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatParisDate,
+  formatParisDayMonth,
   formatParisTime,
   parisInstant,
   parisOffsetMs,
@@ -74,5 +75,24 @@ describe('formatting', () => {
   it('formats in Paris time regardless of the process timezone', () => {
     // An instant that is a different calendar day in UTC than in Paris.
     expect(formatParisDate(new Date('2026-07-15T23:30:00Z'))).toBe('jeudi 16 juillet 2026')
+  })
+
+  it('uses the French ordinal "1er" for the first of the month', () => {
+    // 1 September 2026 is a Tuesday, at 18h00 local = 16h00 UTC.
+    expect(formatParisDate(new Date('2026-09-01T16:00:00Z'))).toBe('mardi 1er septembre 2026')
+  })
+
+  it('uses the French ordinal "1er" for formatParisDayMonth too', () => {
+    expect(formatParisDayMonth(new Date('2026-09-01T16:00:00Z'))).toBe('1er septembre')
+  })
+
+  it('does not add an ordinal suffix to other days of the month', () => {
+    // 21 September 2026, 18h00 local = 16h00 UTC.
+    expect(formatParisDayMonth(new Date('2026-09-21T16:00:00Z'))).toBe('21 septembre')
+  })
+
+  it('leaves the year untouched by the ordinal substitution', () => {
+    // 11 January 2027 — a year containing a "1" and a day containing two.
+    expect(formatParisDate(new Date('2027-01-11T17:00:00Z'))).toBe('lundi 11 janvier 2027')
   })
 })

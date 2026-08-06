@@ -103,12 +103,25 @@ export function formatParisTime(instant: Date): string {
   return TIME_FORMAT.format(instant).replace(':', 'h')
 }
 
-/** "mercredi 15 juillet 2026" */
-export function formatParisDate(instant: Date): string {
-  return DATE_FORMAT.format(instant)
+/**
+ * French ordinal for the day of the month: "1er" on the first, otherwise
+ * the bare number. Applied by editing the formatter's own `day` part rather
+ * than string-replacing the finished output, so it can't also corrupt a
+ * "31" or a year containing a "1".
+ */
+function withOrdinalDay(format: Intl.DateTimeFormat, instant: Date): string {
+  return format
+    .formatToParts(instant)
+    .map((part) => (part.type === 'day' && part.value === '1' ? '1er' : part.value))
+    .join('')
 }
 
-/** "15 juillet" */
+/** "mercredi 15 juillet 2026" / "mardi 1er septembre 2026" */
+export function formatParisDate(instant: Date): string {
+  return withOrdinalDay(DATE_FORMAT, instant)
+}
+
+/** "15 juillet" / "1er septembre" */
 export function formatParisDayMonth(instant: Date): string {
-  return DAY_MONTH_FORMAT.format(instant)
+  return withOrdinalDay(DAY_MONTH_FORMAT, instant)
 }
