@@ -1,15 +1,55 @@
-import { test, expect } from '@playwright/test'
-import { createApprovedMember, deletePublisher } from './fixtures'
+import { test, expect, type Page } from '@playwright/test'
+import {
+  createApprovedMember,
+  createPendingMember,
+  createSuspendedAuthor,
+  deletePublisher,
+} from './fixtures'
 import { createClient } from '@supabase/supabase-js'
 
 const PASSWORD = 'motdepasse-de-test-42'
-const MEMBER_EMAIL = `agenda-membre-${Date.now()}@example.test`
+const SUSPENDED_PASSWORD = 'motdepasse-de-test-43'
 const STAMP = Date.now()
+
+const MEMBER_EMAIL = `agenda-membre-${STAMP}@example.test`
+const PENDING_EMAIL = `agenda-attente-${STAMP}@example.test`
+const SUSPENDED_EMAIL = `agenda-suspendu-${STAMP}@example.test`
+
 const PUBLIC_SLUG = `agenda-public-${STAMP}`
+const PUBLIC_TITLE = `Concours ouvert ${STAMP}`
 const MEMBERS_SLUG = `agenda-membres-${STAMP}`
 const MEMBERS_TITLE = `Réunion confidentielle ${STAMP}`
+const MEMBERS_PLACE = `Salle du bureau ${STAMP}`
+const MEMBERS_EXCERPT = `Ordre du jour confidentiel ${STAMP}`
+const DRAFT_SLUG = `agenda-brouillon-${STAMP}`
+const DRAFT_TITLE = `Idée de concours ${STAMP}`
 const SPANNING_SLUG = `agenda-prix-general-${STAMP}`
 const SPANNING_TITLE = `Prix général ${STAMP}`
+
+// Pinned rather than "in N days": /agenda and /espace-membres/agenda both
+// default to the current Paris month, so a fixture seeded relative to
+// Date.now() rolls into next month for roughly the last week of every
+// month, failing tests that have nothing wrong with them. 2027-01 is also
+// clear of the spanning event's May-June 2027 window below.
+const FIXED_MONTH = '2027-01'
+const FIXED_MONTH_INSTANT = '2027-01-15T18:00:00Z'
+const FIXED_MONTH_LABEL = 'janvier 2027'
+
+// Everything the members-only and draft rows must never leak, checked
+// against raw response bodies throughout this file. `place` and `excerpt`
+// carry the run's own stamp rather than staying at their '' default: a
+// field defaulted to '' cannot expose a leak, because the assertion would
+// be searching the body for an empty string and always "pass".
+//
+// Split from the slugs: a detail page's own URL is `/agenda/<slug>`, and
+// Next embeds the requested route segment in its response regardless of
+// what the server component does — checking a slug against its own detail
+// page's body is checking the URL against itself, not for a leak. The
+// slugs stay meaningful on the list/grid pages, where nothing should ever
+// render a link to an event a given caller can't see.
+const MEMBERS_SECRETS = [MEMBERS_TITLE, MEMBERS_PLACE, MEMBERS_EXCERPT]
+const DRAFT_SECRETS = [DRAFT_TITLE]
+const FORBIDDEN = [...MEMBERS_SECRETS, MEMBERS_SLUG, ...DRAFT_SECRETS, DRAFT_SLUG]
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -18,35 +58,52 @@ const admin = createClient(
 )
 
 let memberId: string
+let pendingId: string
+let suspendedId: string
 
-// Slugs carry a timestamp and both rows are deleted afterwards: gallery.spec
+// Slugs carry a timestamp and every row is deleted afterwards: gallery.spec
 // and publishing.spec leave fixed-slug fixtures behind, so a second local run
 // without `npx supabase db reset` fails on duplicates. Do not add to that.
 test.beforeAll(async () => {
   memberId = await createApprovedMember(MEMBER_EMAIL, PASSWORD, 'Membre Agenda')
-  const soon = new Date(Date.now() + 7 * 86_400_000).toISOString()
-  await admin.from('events').insert([
+  pendingId = await createPendingMember(PENDING_EMAIL, PASSWORD)
+  suspendedId = await createSuspendedAuthor(SUSPENDED_EMAIL, SUSPENDED_PASSWORD)
+
+  // Every row sets `place` and `excerpt` explicitly, even to '': insert()
+  // with an array batches into one statement whose columns are the union of
+  // every object's keys, so a row missing a key a sibling row has gets an
+  // explicit SQL null for that column rather than falling back to the
+  // table's default and fails a not-null constraint. This file hit exactly
+  // that once (see task-5-report.md) — its beforeAll's insert() error went
+  // unchecked, so the fixture silently no-op'd and every other test failed
+  // on missing data instead of pointing at the real problem. Checked below.
+  const { error } = await admin.from('events').insert([
     {
       slug: PUBLIC_SLUG,
-      title: `Concours ouvert ${STAMP}`,
+      title: PUBLIC_TITLE,
       category_slug: 'concours',
       visibility: 'public',
       place: 'Stade Le Tiec',
-      starts_at: soon,
+      excerpt: '',
+      starts_at: FIXED_MONTH_INSTANT,
     },
     {
       slug: MEMBERS_SLUG,
       title: MEMBERS_TITLE,
       category_slug: 'vie_de_la_compagnie',
       visibility: 'membres',
-      // Explicit even though it would default to '': a batched insert()
-      // computes its columns from the union of keys across every row in the
-      // array, and a row missing a key a sibling row has gets an explicit
-      // SQL null for that column instead of falling back to the table
-      // default — this row sits next to two rows that do set `place`, and
-      // without this it fails events_place check with a not-null violation.
+      place: MEMBERS_PLACE,
+      excerpt: MEMBERS_EXCERPT,
+      starts_at: FIXED_MONTH_INSTANT,
+    },
+    {
+      slug: DRAFT_SLUG,
+      title: DRAFT_TITLE,
+      category_slug: 'concours',
+      visibility: 'brouillon',
       place: '',
-      starts_at: soon,
+      excerpt: '',
+      starts_at: FIXED_MONTH_INSTANT,
     },
     // Coverage debt (task 3): the query filters on overlap, not start time,
     // so a multi-week event must appear on every month it spans, not only
@@ -57,66 +114,165 @@ test.beforeAll(async () => {
       category_slug: 'concours',
       visibility: 'public',
       place: 'Stade Le Tiec',
+      excerpt: '',
       starts_at: '2027-05-15T08:00:00Z',
       ends_at: '2027-06-15T18:00:00Z',
     },
   ])
+  if (error) throw error
 })
 
 test.afterAll(async () => {
-  await admin.from('events').delete().in('slug', [PUBLIC_SLUG, MEMBERS_SLUG, SPANNING_SLUG])
+  const { error } = await admin
+    .from('events')
+    .delete()
+    .in('slug', [PUBLIC_SLUG, MEMBERS_SLUG, DRAFT_SLUG, SPANNING_SLUG])
+  if (error) throw error
+
   await deletePublisher(memberId)
+  await deletePublisher(pendingId)
+  await deletePublisher(suspendedId)
 })
 
-async function signIn(page: import('@playwright/test').Page, email: string) {
+async function signIn(page: Page, email: string, password: string = PASSWORD) {
   await page.goto('/connexion')
   await page.getByLabel('Adresse e-mail').fill(email)
-  await page.getByLabel('Mot de passe').fill(PASSWORD)
+  await page.getByLabel('Mot de passe').fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   // Waiting for the redirect is what proves the Set-Cookie landed; without
   // it the next navigation can race the cookie write and arrive signed out.
   await expect(page).toHaveURL(/\/admin\/articles/)
 }
 
+/** fr-FR, Europe/Paris, "long month year" — computed independently of
+ * lib/agenda-params.ts's monthLabel() so this test isn't tautological
+ * against a shared bug in that formatter. */
+function parisMonthLabel(instant: Date): string {
+  return new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Europe/Paris',
+    month: 'long',
+    year: 'numeric',
+  }).format(instant)
+}
+
+/**
+ * `/agenda`'s list and grid views, for whatever caller `page` currently is
+ * (including anonymous). Both views change what listAgenda fetches and how
+ * it renders, so both get checked against the raw body — never the DOM,
+ * per cycle 1: data can sit in the flight payload while the screen shows
+ * only a refusal.
+ */
+async function assertPublicAgendaHasNoLeak(page: Page) {
+  for (const path of [`/agenda?mois=${FIXED_MONTH}`, `/agenda?vue=grille&mois=${FIXED_MONTH}`]) {
+    const body = await (await page.request.get(path)).text()
+    for (const forbidden of FORBIDDEN) {
+      expect(body, `${path} must not contain "${forbidden}"`).not.toContain(forbidden)
+    }
+  }
+}
+
+/**
+ * Both the members-only and the draft event's detail pages must 404 for a
+ * caller who isn't an approved member (draft: for anyone at all), and the
+ * 404 response body itself — not merely its status — must carry none of
+ * the event's data. A 404 that renders the event underneath is still a leak.
+ */
+async function assertDetailPagesAre404AndLeakFree(page: Page) {
+  const cases = [
+    { slug: MEMBERS_SLUG, secrets: MEMBERS_SECRETS },
+    { slug: DRAFT_SLUG, secrets: DRAFT_SECRETS },
+  ]
+  for (const { slug, secrets } of cases) {
+    const response = await page.request.get(`/agenda/${slug}`)
+    expect(response.status(), `/agenda/${slug} must 404`).toBe(404)
+    const body = await response.text()
+    for (const forbidden of secrets) {
+      expect(body, `/agenda/${slug} body must not contain "${forbidden}"`).not.toContain(forbidden)
+    }
+  }
+}
+
+async function assertMembersAgendaHasNoLeak(page: Page, label: string) {
+  const body = await (await page.request.get('/espace-membres/agenda')).text()
+  for (const forbidden of FORBIDDEN) {
+    expect(
+      body,
+      `/espace-membres/agenda (${label}) must not contain "${forbidden}"`,
+    ).not.toContain(forbidden)
+  }
+}
+
 test('a visitor sees public events on the agenda', async ({ page }) => {
-  await page.goto('/agenda')
-  await expect(page.getByText(`Concours ouvert ${STAMP}`)).toBeVisible()
+  await page.goto(`/agenda?mois=${FIXED_MONTH}`)
+  await expect(page.getByText(PUBLIC_TITLE)).toBeVisible()
 })
 
-test("a members-only event is absent from an anonymous visitor's response body", async ({
+test("an anonymous visitor's response bodies carry no members-only or draft data", async ({
   page,
 }) => {
-  // Asserted against the raw body, not the DOM. Cycle 1 proved data can sit
-  // in the flight payload while the screen shows nothing, so a getByText
-  // assertion cannot see this class of leak.
-  const list = await page.request.get('/agenda')
-  expect(await list.text()).not.toContain(MEMBERS_TITLE)
+  await assertPublicAgendaHasNoLeak(page)
+  await assertDetailPagesAre404AndLeakFree(page)
+  // response.text() follows the redirect to /connexion and reads the final
+  // body, so this also proves the redirect target carries nothing.
+  await assertMembersAgendaHasNoLeak(page, 'signed out')
+})
 
-  const detail = await page.request.get(`/agenda/${MEMBERS_SLUG}`)
-  expect(detail.status()).toBe(404)
+test("a pending member's response bodies carry exactly what an anonymous visitor sees", async ({
+  page,
+}) => {
+  // Cycle 1's own shape: signed in, but not yet approved, is not the same
+  // as signed out, and is_approved_member() must refuse both identically.
+  await signIn(page, PENDING_EMAIL)
+  await assertPublicAgendaHasNoLeak(page)
+  await assertDetailPagesAre404AndLeakFree(page)
+  await assertMembersAgendaHasNoLeak(page, 'pending')
+})
+
+test("a suspended member's response bodies carry exactly what an anonymous visitor sees", async ({
+  page,
+}) => {
+  await signIn(page, SUSPENDED_EMAIL, SUSPENDED_PASSWORD)
+  await assertPublicAgendaHasNoLeak(page)
+  await assertDetailPagesAre404AndLeakFree(page)
+  await assertMembersAgendaHasNoLeak(page, 'suspended')
+})
+
+test('a signed-in approved member sees no members-only data on the public /agenda', async ({
+  page,
+}) => {
+  // /agenda always asks listAgenda for 'public' regardless of who is
+  // asking, so a signed-in, approved member's /agenda is byte-for-byte the
+  // same audience as a stranger's. This member legitimately sees the
+  // members-only event elsewhere (next test) — the invariant under test
+  // here is specifically the public route, so detail-page and
+  // /espace-membres/agenda checks don't apply to this caller.
+  await signIn(page, MEMBER_EMAIL)
+  await assertPublicAgendaHasNoLeak(page)
 })
 
 test('an approved member sees the members-only event and can open it', async ({ page }) => {
   await signIn(page, MEMBER_EMAIL)
 
-  await page.goto('/espace-membres/agenda')
+  await page.goto(`/espace-membres/agenda?mois=${FIXED_MONTH}`)
   await expect(page.getByText(MEMBERS_TITLE)).toBeVisible()
 
   await page.goto(`/agenda/${MEMBERS_SLUG}`)
   await expect(page.getByRole('heading', { name: MEMBERS_TITLE })).toBeVisible()
 })
 
-test('the grid view renders and month navigation works', async ({ page }) => {
-  await page.goto('/agenda?vue=grille')
-  await expect(page.locator('table')).toBeVisible()
-
-  await page.goto('/agenda?vue=grille&mois=2026-09')
-  await expect(page.getByText('septembre 2026')).toBeVisible()
+test('the grid view shows a seeded event in the month it was seeded for', async ({ page }) => {
+  await page.goto(`/agenda?vue=grille&mois=${FIXED_MONTH}`)
+  const table = page.locator('table')
+  await expect(table).toBeVisible()
+  await expect(table.getByText(FIXED_MONTH_LABEL)).toBeVisible()
+  await expect(table.getByText(PUBLIC_TITLE)).toBeVisible()
 })
 
-test('a malformed month parameter falls back instead of erroring', async ({ page }) => {
-  const response = await page.request.get('/agenda?mois=septembre')
-  expect(response.status()).toBe(200)
+test('a malformed month parameter falls back to the current month instead of erroring', async ({
+  page,
+}) => {
+  await page.goto('/agenda?mois=septembre')
+  await expect(page.getByText(parisMonthLabel(new Date()))).toBeVisible()
 })
 
 test('the agenda is reachable from the main navigation', async ({ page }) => {

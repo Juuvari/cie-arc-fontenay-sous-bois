@@ -109,6 +109,27 @@ export async function createApprovedMember(
   return data.user.id
 }
 
+/**
+ * A signed-up member still awaiting approval — status stays at its
+ * 'pending' default from handle_new_user() (0001_initial_schema.sql), so
+ * is_approved_member() (0004_member_accounts.sql) returns false for them,
+ * the same as for a signed-out visitor. Used to prove that gate holds for
+ * "signed in but not yet approved", not only for "not signed in at all" —
+ * the exact shape of the leak cycle 1 shipped once: a pending member's
+ * response body carrying data the screen only refused to show.
+ */
+export async function createPendingMember(email: string, password: string): Promise<string> {
+  assertLocalSupabase()
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  })
+  if (error || !data.user) throw error ?? new Error('création du membre en attente impossible')
+
+  return data.user.id
+}
+
 export async function deletePublisher(id: string): Promise<void> {
   assertLocalSupabase()
   await admin.auth.admin.deleteUser(id)
