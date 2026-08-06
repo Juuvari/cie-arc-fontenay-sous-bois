@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Agenda } from '@/components/agenda/Agenda'
+import { EventList } from '@/components/agenda/EventList'
 import type { AgendaEntry } from '@/lib/events'
 
 const concours: AgendaEntry = {
@@ -61,12 +62,12 @@ describe('Agenda, list view', () => {
 
   it('shows a training occurrence without a link', () => {
     // A single training session is not a linkable thing; rendering one as a
-    // link would 404. The toolbar always renders three navigation links
-    // (previous month, next month, view switch), so we count anchors rather
-    // than asserting none exist — the occurrence itself must add none.
-    const html = render({ entries: [training] })
+    // link would 404. Rendered on its own — not inside <Agenda>, whose
+    // toolbar always contributes its own anchors and would make this
+    // assertion pass or fail for reasons unrelated to the occurrence.
+    const html = renderToStaticMarkup(<EventList entries={[training]} />)
     expect(html).toContain('Entraînement adultes')
-    expect(html.match(/<a\b/g) ?? []).toHaveLength(3)
+    expect(html).not.toContain('<a')
   })
 
   it('renders times in Paris, not UTC', () => {
@@ -101,9 +102,22 @@ describe('Agenda, month grid', () => {
   })
 
   it('places an entry in its own day cell', () => {
+    // concours starts 2026-09-12, training starts 2026-09-15. Splitting on
+    // `<td` isolates each day cell's own markup, so this checks not just
+    // that both titles appear somewhere, but that each lands on its own
+    // day and not the other's — a mutation that dumped every entry into
+    // the first cell would still pass a plain toContain check.
     const html = render({ view: 'grille' })
-    expect(html).toContain('Concours en salle')
-    expect(html).toContain('Entraînement adultes')
+    const cells = html.split('<td')
+    const day12 = cells.find((cell) => cell.includes('>12<'))
+    const day15 = cells.find((cell) => cell.includes('>15<'))
+
+    expect(day12).toBeDefined()
+    expect(day15).toBeDefined()
+    expect(day12).toContain('Concours en salle')
+    expect(day12).not.toContain('Entraînement adultes')
+    expect(day15).toContain('Entraînement adultes')
+    expect(day15).not.toContain('Concours en salle')
   })
 
   it('offers navigation to the neighbouring months', () => {
