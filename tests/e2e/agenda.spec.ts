@@ -432,3 +432,79 @@ test('a publisher deletes an event and it disappears from the list and the datab
     await deletePublisher(publisherId)
   }
 })
+
+test('unchecking "Journée entière" without typing a time is rejected, not defaulted to midnight', async ({
+  page,
+}) => {
+  // Reproduces the bug verbatim: an all-day event edited to a timed one,
+  // saved with the now-enabled but still-empty time field. toParisInstant
+  // treats a blank time as 00:00 by design (for all-day events), so
+  // saveEvent must reject a blank startsTime itself once allDay is false —
+  // the input's `required` attribute alone does not protect a replayed
+  // request.
+  const email = `agenda-heure-manquante-${Date.now()}@example.test`
+  const title = `Vide-grenier annuel ${Date.now()}`
+  const slug = `agenda-heure-manquante-${Date.now()}`
+  const originalStartsAt = '2027-09-21T00:00:00Z'
+  const publisherId = await createPublisher(email, PASSWORD)
+
+  const { data: inserted, error } = await admin
+    .from('events')
+    .insert({
+      slug,
+      title,
+      category_slug: 'concours',
+      visibility: 'public',
+      place: '',
+      excerpt: '',
+      all_day: true,
+      starts_at: originalStartsAt,
+    })
+    .select('id')
+    .single()
+  if (error) throw error
+
+  try {
+    await signIn(page, email)
+    await page.goto(`/admin/agenda/${inserted.id}`)
+
+    await page.getByLabel('Journée entière').uncheck()
+
+    // The form's own `required` on the now-enabled time field would block
+    // this submission natively before it ever reaches the server — which is
+    // exactly the coverage gap: the brief's own reasoning is that `required`
+    // is not a guarantee against a client that skips it (a replayed
+    // request, an older cached bundle, a modified client). `novalidate`
+    // reproduces that by skipping the browser's own client-side check, so
+    // this exercises saveEvent's server-side rejection specifically.
+    await page.evaluate(() => {
+      const button = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent?.trim().startsWith('Enregistrer'),
+      )
+      button?.form?.setAttribute('novalidate', 'true')
+    })
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    // getByRole('alert') alone also matches Next's own route announcer
+    // (id="__next-route-announcer__"), which carries the same role but no
+    // text; scoping by text picks out the form's own error paragraph.
+    await expect(page.getByText("L'heure de début est obligatoire.")).toBeVisible()
+    // Still on the edit page, not redirected as if the write had landed.
+    await expect(page).toHaveURL(new RegExp(`/admin/agenda/${inserted.id}$`))
+
+    const { data: row } = await admin
+      .from('events')
+      .select('starts_at, all_day')
+      .eq('id', inserted.id)
+      .single()
+    // Compared as instants, not strings: Postgres round-trips the same
+    // timestamp with a different textual format (offset, milliseconds)
+    // than the ISO string this file wrote, which is not the bug under test
+    // here.
+    expect(new Date(row?.starts_at ?? '').getTime()).toBe(new Date(originalStartsAt).getTime())
+    expect(row?.all_day).toBe(true)
+  } finally {
+    await admin.from('events').delete().eq('id', inserted.id)
+    await deletePublisher(publisherId)
+  }
+})

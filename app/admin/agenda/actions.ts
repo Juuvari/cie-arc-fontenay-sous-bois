@@ -40,6 +40,11 @@ export async function saveEvent(formData: FormData) {
 
   if (!title) return { error: 'Le titre est obligatoire.' }
   if (!startsDate) return { error: 'La date est obligatoire.' }
+  // A blank start time must not silently become midnight: toParisInstant
+  // treats '' as 00:00 (by design, for all-day events), so a timed event
+  // needs this rejected explicitly rather than trusting the input's
+  // `required` attribute, which a replayed request bypasses entirely.
+  if (!allDay && !startsTime) return { error: "L'heure de début est obligatoire." }
   if (!categorySlug) return { error: 'La catégorie est obligatoire.' }
 
   let content: unknown

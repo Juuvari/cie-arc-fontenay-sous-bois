@@ -116,7 +116,8 @@ export function EventEditor({
         </label>
         <label className="flex flex-col gap-1">
           <span className="label-caps text-foret">Heure de début</span>
-          <input type="time" name="startsTime" disabled={allDay} defaultValue={initial?.startsTime}
+          <input type="time" name="startsTime" disabled={allDay} required={!allDay}
+            defaultValue={initial?.startsTime}
             className="rounded-sm border border-foret/25 px-3 py-2 disabled:opacity-50" />
         </label>
       </div>
