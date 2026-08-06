@@ -26,9 +26,19 @@ describe('parseMonth', () => {
 
   // A URL parameter is user input. A calendar that 500s on a typo is worse
   // than one that shows today.
-  it.each(['', 'septembre', '2026-13', '2026-00', '2026-1', '20261-01', '2026-01-05', '-1'])(
-    'falls back to the current month for %o',
-    (raw) => expect(parseMonth(raw, NOW)).toEqual({ year: 2026, month: 9 }),
+  it.each([
+    '',
+    'septembre',
+    '2026-13',
+    '2026-00',
+    '2026-1',
+    '20261-01',
+    '2026-01-05',
+    '-1',
+    '0050-03',
+    '2101-01',
+  ])('falls back to the current month for %o', (raw) =>
+    expect(parseMonth(raw, NOW)).toEqual({ year: 2026, month: 9 }),
   )
 
   it('uses the Paris month, not the UTC one, at a boundary', () => {

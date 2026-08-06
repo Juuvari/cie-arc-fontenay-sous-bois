@@ -22,7 +22,11 @@ export function parseMonth(raw: RawParam, now: Date): { year: number; month: num
     if (match) {
       const year = Number(match[1])
       const month = Number(match[2])
-      if (month >= 1 && month <= 12) return { year, month }
+      // A plausibility bound, not a product constraint: outside it,
+      // Date.UTC's two-digit-year folding (year 50 -> 1950) sends
+      // monthBounds and buildMonthGrid to a year nobody meant, rendering a
+      // grid of a single all-blank week instead of falling back sanely.
+      if (month >= 1 && month <= 12 && year >= 1970 && year <= 2100) return { year, month }
     }
   }
   const here = parisParts(now)

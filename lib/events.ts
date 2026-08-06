@@ -46,7 +46,7 @@ const SERIES_COLUMNS =
  * agenda shows the same thing to a signed-in member as to a stranger.
  * Widening this can never reveal a row RLS forbids.
  */
-type Scope = 'public' | 'membre'
+export type Scope = 'public' | 'membre'
 
 const VISIBILITIES: Record<Scope, string[]> = {
   public: ['public'],
@@ -64,13 +64,20 @@ export async function listAgenda(
   const supabase = await createServerClient()
   const visibilities = VISIBILITIES[scope]
 
+  // Overlap, not start time: the prix général runs several weeks, and a
+  // multi-week event that only ever matched on `starts_at` would vanish
+  // from every month after the one it begins in while it is still running.
+  // An event with no `ends_at` is a point in time, so it overlaps only if
+  // its start falls in the window — that is the second branch of the `or`.
   const [eventsResult, seriesResult] = await Promise.all([
     supabase
       .from('events')
       .select(EVENT_COLUMNS)
       .in('visibility', visibilities)
-      .gte('starts_at', from.toISOString())
       .lt('starts_at', to.toISOString())
+      .or(
+        `ends_at.gte.${from.toISOString()},and(ends_at.is.null,starts_at.gte.${from.toISOString()})`,
+      )
       .order('starts_at'),
     supabase
       .from('event_series')
@@ -194,7 +201,10 @@ export async function listUpcomingPublicEvents(
     .eq('visibility', 'public')
     .gte('starts_at', new Date().toISOString())
     .order('starts_at')
-    .limit(limit)
+    // A negative limit is a caller bug, not a database outage: PostgREST
+    // rejects it with PGRST103, which would otherwise show the
+    // "indisponible" banner for a problem that isn't the database's.
+    .limit(Math.max(0, limit))
 
   if (error) {
     console.error('listUpcomingPublicEvents: query failed', error)
