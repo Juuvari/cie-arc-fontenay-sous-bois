@@ -559,3 +559,194 @@ test('a publisher creates a series, and cancelling a date removes that occurrenc
     await deletePublisher(id)
   }
 })
+
+test('a publisher removes a cancelled date and the suppressed occurrence reappears', async ({
+  page,
+}) => {
+  // November 2027, not September or January: kept clear of this file's
+  // other series/event fixtures so a concurrent run can't collide on the
+  // same month's grid.
+  const email = `agenda-serie-retrait-${Date.now()}@example.test`
+  const title = `Entraînement retrait ${Date.now()}`
+  const publisherId = await createPublisher(email, PASSWORD)
+
+  // Seeded directly, not through the UI: this test is about removeSeriesException,
+  // not about series creation (already covered above).
+  const { data: inserted, error } = await admin
+    .from('event_series')
+    .insert({
+      title,
+      category_slug: 'entrainement',
+      visibility: 'public',
+      place: '',
+      excerpt: '',
+      weekday: 2, // mardi
+      starts_time: '18:00',
+      ends_time: '20:30',
+      season_start: '2027-11-01',
+      season_end: '2027-11-30',
+    })
+    .select('id')
+    .single()
+  if (error) throw error
+  const seriesId = inserted.id
+
+  // November 2027's Tuesdays: 2nd, 9th, 16th, 23rd, 30th — five in total.
+  const { error: exceptionError } = await admin
+    .from('event_series_exceptions')
+    .insert({ series_id: seriesId, cancelled_on: '2027-11-09' })
+  if (exceptionError) throw exceptionError
+
+  try {
+    // Baseline: the seeded exception really does suppress one occurrence,
+    // so the count going back to 5 below is meaningful and not just "the
+    // series was always at 5".
+    await page.goto('/agenda?mois=2027-11')
+    await expect(page.getByText(title)).toHaveCount(4)
+
+    await signIn(page, email)
+    await page.goto(`/admin/agenda/series/${seriesId}`)
+    await expect(page.getByText('mardi 9 novembre 2027')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Retirer' }).click()
+
+    // Same redirect-to-self shape as addSeriesException: the URL doesn't
+    // change, so the wait is on the list settling into its post-removal
+    // state, not on navigation. Skipping this is exactly the race the
+    // "cancelling a date" test above documents — an immediate goto() would
+    // race the in-flight removal and could tear it down mid-flight.
+    await expect(page.getByText('Aucune date annulée.')).toBeVisible()
+
+    // The database, not just the screen: a row hidden by the UI but still
+    // present would still pass a screen-only assertion.
+    const { data: remaining } = await admin
+      .from('event_series_exceptions')
+      .select('series_id, cancelled_on')
+      .eq('series_id', seriesId)
+    expect(remaining ?? []).toHaveLength(0)
+
+    // The point of this test: this could not read 5 unless the removal
+    // actually reached the database and expandSeries stopped excluding
+    // 9 November — the exact assertion that could not be true before the
+    // write, the other half of the pair with the test above.
+    await page.goto('/agenda?mois=2027-11')
+    await expect(page.getByText(title)).toHaveCount(5)
+  } finally {
+    await admin.from('event_series').delete().eq('id', seriesId)
+    await deletePublisher(publisherId)
+  }
+})
+
+test('a publisher deletes a series and its cancelled dates go with it', async ({ page }) => {
+  const email = `agenda-serie-suppression-${Date.now()}@example.test`
+  const title = `Entraînement suppression ${Date.now()}`
+  const publisherId = await createPublisher(email, PASSWORD)
+
+  const { data: inserted, error } = await admin
+    .from('event_series')
+    .insert({
+      title,
+      category_slug: 'entrainement',
+      visibility: 'public',
+      place: '',
+      excerpt: '',
+      weekday: 3, // mercredi
+      starts_time: '18:00',
+      ends_time: '20:30',
+      season_start: '2027-11-01',
+      season_end: '2027-11-30',
+    })
+    .select('id')
+    .single()
+  if (error) throw error
+  const seriesId = inserted.id
+
+  const { error: exceptionError } = await admin
+    .from('event_series_exceptions')
+    .insert({ series_id: seriesId, cancelled_on: '2027-11-10' })
+  if (exceptionError) throw exceptionError
+
+  try {
+    await signIn(page, email)
+    await page.goto(`/admin/agenda/series/${seriesId}`)
+
+    // The confirm() dialog names the series and warns its cancelled dates
+    // go too; accepting it is what proves the button is the real delete.
+    // Captured rather than asserted inside the handler: an assertion
+    // failure thrown from a 'dialog' listener doesn't fail the test, it
+    // just becomes an unhandled rejection.
+    let dialogMessage = ''
+    page.once('dialog', (dialog) => {
+      dialogMessage = dialog.message()
+      dialog.accept()
+    })
+    await page.getByRole('button', { name: 'Supprimer' }).click()
+
+    await expect(page).toHaveURL(/\/admin\/agenda$/)
+    expect(dialogMessage).toContain(title)
+    expect(dialogMessage).toContain('dates annulées')
+    await expect(page.getByText(title)).toHaveCount(0)
+
+    // The database, not just the screen — for both the series row and,
+    // separately, its exception row: the cascade is confirmed here rather
+    // than assumed, since a foreign key without `on delete cascade` would
+    // simply refuse the series delete instead of leaving an orphan.
+    const { data: remainingSeries } = await admin
+      .from('event_series')
+      .select('id')
+      .eq('id', seriesId)
+    expect(remainingSeries ?? []).toHaveLength(0)
+
+    const { data: remainingExceptions } = await admin
+      .from('event_series_exceptions')
+      .select('series_id, cancelled_on')
+      .eq('series_id', seriesId)
+    expect(remainingExceptions ?? []).toHaveLength(0)
+  } finally {
+    await admin.from('event_series').delete().eq('id', seriesId)
+    await deletePublisher(publisherId)
+  }
+})
+
+test('saving an event with an unrecognised visibility is rejected, not coerced to brouillon', async ({
+  page,
+}) => {
+  // Reproduces a replayed/tampered request: the form's own <select> only
+  // ever offers the three valid values, so this exercises saveEvent's
+  // server-side rejection directly, the same way the missing-start-time
+  // test above bypasses the client-side `required` guard.
+  const email = `agenda-visibilite-${Date.now()}@example.test`
+  const title = `Visibilité invalide ${Date.now()}`
+  const publisherId = await createPublisher(email, PASSWORD)
+
+  try {
+    await signIn(page, email)
+    await page.goto('/admin/agenda/nouveau')
+
+    await page.getByLabel('Titre').fill(title)
+    await page.getByLabel('Date', { exact: true }).fill('2027-11-15')
+    await page.getByLabel('Heure de début').fill('09:00')
+    await page.getByLabel('Catégorie').selectOption('concours')
+
+    await page.evaluate(() => {
+      const select = document.querySelector('select[name="visibility"]')
+      if (select instanceof HTMLSelectElement) {
+        const option = document.createElement('option')
+        option.value = 'pirate'
+        option.textContent = 'pirate'
+        select.appendChild(option)
+        select.value = 'pirate'
+      }
+    })
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByText('La visibilité est invalide.')).toBeVisible()
+    await expect(page).toHaveURL(/\/admin\/agenda\/nouveau$/)
+
+    const { data: rows } = await admin.from('events').select('id').eq('title', title)
+    expect(rows ?? []).toHaveLength(0)
+  } finally {
+    await admin.from('events').delete().eq('title', title)
+    await deletePublisher(publisherId)
+  }
+})

@@ -33,10 +33,15 @@ export async function saveEvent(formData: FormData) {
   const endsTime = String(formData.get('endsTime') ?? '')
   const allDay = formData.get('allDay') === 'on'
 
-  const rawVisibility = String(formData.get('visibility') ?? '')
-  const visibility = (VISIBILITIES as readonly string[]).includes(rawVisibility)
-    ? rawVisibility
-    : 'brouillon'
+  const visibility = String(formData.get('visibility') ?? '')
+  // Coercing an unrecognised value to 'brouillon' would be harmless on a
+  // create but silent on an edit: a replayed request carrying a mangled or
+  // stale `visibility` would take a live event off the site with a 303 and
+  // no one told. Rejecting instead makes that request fail loudly, the same
+  // way a bad weekday or category slug already does.
+  if (!(VISIBILITIES as readonly string[]).includes(visibility)) {
+    return { error: 'La visibilité est invalide.' }
+  }
 
   if (!title) return { error: 'Le titre est obligatoire.' }
   if (!startsDate) return { error: 'La date est obligatoire.' }
@@ -156,10 +161,12 @@ export async function saveSeries(formData: FormData) {
   const seasonStart = String(formData.get('seasonStart') ?? '')
   const seasonEnd = String(formData.get('seasonEnd') ?? '')
 
-  const rawVisibility = String(formData.get('visibility') ?? '')
-  const visibility = (VISIBILITIES as readonly string[]).includes(rawVisibility)
-    ? rawVisibility
-    : 'brouillon'
+  const visibility = String(formData.get('visibility') ?? '')
+  // Same reasoning as saveEvent: coercing a bad value to 'brouillon' would
+  // silently unpublish a live series on a replayed edit. Reject instead.
+  if (!(VISIBILITIES as readonly string[]).includes(visibility)) {
+    return { error: 'La visibilité est invalide.' }
+  }
 
   if (!title) return { error: 'Le titre est obligatoire.' }
   if (!categorySlug) return { error: 'La catégorie est obligatoire.' }
@@ -213,10 +220,16 @@ export async function saveSeries(formData: FormData) {
       .select('id')
     if (error || !data?.length) return { error: "L'enregistrement a échoué." }
   } else {
-    const { error } = await supabase
+    // Matches the update branch above, deleteSeries, addSeriesException and
+    // removeSeriesException: infer success from the write's own outcome,
+    // not merely the absence of an error. Safe either way today — an
+    // RLS-refused insert raises 42501 — but this keeps every write in the
+    // file to the one pattern its comments describe.
+    const { data, error } = await supabase
       .from('event_series')
       .insert({ ...row, author_id: user.id })
-    if (error) return { error: "L'enregistrement a échoué." }
+      .select('id')
+    if (error || !data?.length) return { error: "L'enregistrement a échoué." }
   }
 
   revalidatePath('/agenda')
