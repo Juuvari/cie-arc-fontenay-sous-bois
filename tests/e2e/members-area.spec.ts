@@ -98,12 +98,13 @@ test('the header offers the members area once signed in, and admin only to publi
   await signIn(page, READER_EMAIL)
   await page.goto('/')
 
-  await expect(page.getByRole('link', { name: 'Espace membres' })).toBeVisible()
-
+  // Espace membres is now inside the account menu, not a header link.
+  const header = page.locator('header')
   await page.getByRole('button', { name: /Lecteur Annuaire/ }).click()
-  await expect(page.getByRole('link', { name: 'Mon profil' })).toBeVisible()
+  await expect(header.getByRole('link', { name: 'Espace membres' })).toBeVisible()
+  await expect(header.getByRole('link', { name: 'Mon profil' })).toBeVisible()
   // A plain member is not a publisher.
-  await expect(page.getByRole('link', { name: 'Administration' })).toHaveCount(0)
+  await expect(header.getByRole('link', { name: 'Administration' })).toHaveCount(0)
 })
 
 test('a publisher sees the administration link', async ({ page }) => {
@@ -120,4 +121,55 @@ test('a publisher sees the administration link', async ({ page }) => {
   } finally {
     await deletePublisher(id)
   }
+})
+
+test('the signed-out header offers Connexion as a button, not a nav link', async ({ page }) => {
+  await page.goto('/')
+
+  const connexion = page.getByRole('link', { name: 'Connexion' }).first()
+  await expect(connexion).toBeVisible()
+
+  // The visual distinction the club asked for, asserted on computed style
+  // rather than class names: a real border is what separates this control
+  // from the plain text links beside it.
+  const borderWidth = await connexion.evaluate(
+    (el) => getComputedStyle(el).borderTopWidth,
+  )
+  expect(borderWidth).not.toBe('0px')
+
+  const navLink = page.getByRole('link', { name: 'Vie de la compagnie' }).first()
+  const navBorderWidth = await navLink.evaluate(
+    (el) => getComputedStyle(el).borderTopWidth,
+  )
+  expect(navBorderWidth).toBe('0px')
+})
+
+test('a signed-in member has one account control, with Espace membres inside it', async ({
+  page,
+}) => {
+  await signIn(page, READER_EMAIL)
+  await page.goto('/')
+
+  // Exactly one control on the right — Espace membres is no longer a
+  // sibling of it in the header.
+  const header = page.locator('header')
+  await expect(header.getByRole('link', { name: 'Espace membres' })).toHaveCount(0)
+
+  const accountButton = header.getByRole('button', { expanded: false }).last()
+  await accountButton.click()
+
+  await expect(header.getByRole('link', { name: 'Espace membres' })).toBeVisible()
+  await expect(header.getByRole('link', { name: 'Mon profil' })).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Déconnexion' })).toBeVisible()
+})
+
+test("Espace membres in the account menu reaches the members' area", async ({ page }) => {
+  await signIn(page, READER_EMAIL)
+  await page.goto('/')
+
+  const header = page.locator('header')
+  await header.getByRole('button', { expanded: false }).last().click()
+  await header.getByRole('link', { name: 'Espace membres' }).click()
+
+  await expect(page).toHaveURL(/\/espace-membres/)
 })

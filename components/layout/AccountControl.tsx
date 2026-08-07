@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { buttonClasses } from '@/components/ui/Button'
 import { createBrowserClient } from '@/lib/supabase/client'
 import { signOut } from '@/app/(public)/connexion/actions'
 
@@ -88,7 +89,7 @@ export function AccountControl() {
   if (!account) {
     return (
       <span className="inline-flex min-w-[9rem] justify-end">
-        <Link href="/connexion" className="label-caps text-foret hover:text-sauge">
+        <Link href="/connexion" className={buttonClasses('outline-parchemin')}>
           Connexion
         </Link>
       </span>
@@ -96,17 +97,13 @@ export function AccountControl() {
   }
 
   return (
-    <span className="relative inline-flex min-w-[9rem] justify-end gap-6">
-      <Link href="/espace-membres" className="label-caps text-foret hover:text-sauge">
-        Espace membres
-      </Link>
-
+    <span className="relative inline-flex min-w-[9rem] justify-end">
       <button
         ref={buttonRef}
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
-        className="label-caps text-foret hover:text-sauge"
+        className={buttonClasses('outline-parchemin')}
       >
         {account.displayName}
       </button>
@@ -116,6 +113,13 @@ export function AccountControl() {
           ref={menuRef}
           className="absolute right-0 top-full z-10 mt-2 flex w-56 flex-col gap-2 rounded-sm border border-foret/20 bg-parchemin p-4 text-sm"
         >
+          {/* Espace membres moved in here from the header. This is not an
+              access-control change and never was one: /espace-membres
+              enforces its own gate (see this file's header comment), so
+              this only changes how the link is found. */}
+          <Link href="/espace-membres" className="text-secondaire hover:text-sauge">
+            Espace membres
+          </Link>
           <Link href="/espace-membres/profil" className="text-secondaire hover:text-sauge">
             Mon profil
           </Link>

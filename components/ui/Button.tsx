@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
-type Variant = 'outline' | 'solid' | 'ghost'
+type Variant = 'outline' | 'solid' | 'ghost' | 'outline-parchemin'
 
 const VARIANTS: Record<Variant, string> = {
   // Hover text uses a dedicated dark value instead of `text-nuit`: at
@@ -19,6 +19,24 @@ const VARIANTS: Record<Variant, string> = {
   // for this variant there; see components/home/Hero.tsx.
   ghost:
     'border border-transparent text-secondaire hover:text-foret',
+  // `outline` for a parchment ground. Same brass border and same hover
+  // pair, but a --foret label: --laiton-clair measures 1.71:1 on parchment
+  // and --laiton 3.23:1, both under the 4.5:1 small-text floor, while
+  // --foret reaches 10.57:1. The border itself only needs 3:1, which
+  // --laiton clears, so the button still reads as brass-edged.
+  'outline-parchemin':
+    'border border-laiton text-foret hover:bg-laiton hover:text-[#111F17]',
+}
+
+const SHAPE = 'label-caps inline-block rounded-sm px-6 py-3 font-semibold transition-colors'
+
+/**
+ * The class string for a button's appearance, without committing to an
+ * element. Exported because the header's account control needs a <button>
+ * that looks identical to these <Link>s.
+ */
+export function buttonClasses(variant: Variant): string {
+  return `${SHAPE} ${VARIANTS[variant]}`
 }
 
 export function Button({
@@ -31,10 +49,7 @@ export function Button({
   children: ReactNode
 }) {
   return (
-    <Link
-      href={href}
-      className={`label-caps inline-block rounded-sm px-6 py-3 font-semibold transition-colors ${VARIANTS[variant]}`}
-    >
+    <Link href={href} className={buttonClasses(variant)}>
       {children}
     </Link>
   )

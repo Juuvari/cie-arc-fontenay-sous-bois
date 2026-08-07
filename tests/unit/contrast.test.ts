@@ -49,6 +49,26 @@ describe('palette meets WCAG AA', () => {
   it('alert text on parchment reaches 4.5:1 (small text)', () => {
     expect(contrastRatio(ALERTE, PARCHEMIN)).toBeGreaterThanOrEqual(4.5)
   })
+
+  // The header's account button (outline-parchemin). Its label is --foret,
+  // NOT --laiton: at label-caps size (0.625rem) --laiton measures 3.23:1 on
+  // parchment and --laiton-clair 1.71:1, both under the 4.5:1 small-text
+  // floor. Hero's `outline` variant uses --laiton-clair correctly, because
+  // it sits on a dark image, not on parchment.
+  it('the account button label on parchment reaches 4.5:1', () => {
+    expect(contrastRatio(FORET, PARCHEMIN)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('the account button border on parchment reaches the 3:1 boundary floor', () => {
+    expect(contrastRatio(LAITON, PARCHEMIN)).toBeGreaterThanOrEqual(3)
+  })
+
+  it('brass text on parchment is below the small-text floor, so must not be used for it', () => {
+    // A guard, not a wish: if someone "fixes" the account button by making
+    // its label brass to match Nous rejoindre, this states why that is wrong.
+    expect(contrastRatio(LAITON, PARCHEMIN)).toBeLessThan(4.5)
+    expect(contrastRatio(LAITON_CLAIR, PARCHEMIN)).toBeLessThan(4.5)
+  })
 })
 
 describe('interactive states meet WCAG AA', () => {
