@@ -8,6 +8,16 @@ import type { Json } from '@/lib/supabase/types'
 
 const VISIBILITIES = ['brouillon', 'membres', 'public'] as const
 
+/** Every write in this file changes what all four of these routes should
+ * show next, so each write action revalidates the same four paths. Pulled
+ * out once rather than repeated five times across the actions below. */
+function revalidateAgendaPaths() {
+  revalidatePath('/agenda')
+  revalidatePath('/espace-membres/agenda')
+  revalidatePath('/admin/agenda')
+  revalidatePath('/')
+}
+
 /**
  * No is_publisher() check here, deliberately. The write policy on `events`
  * is the gate, and re-checking in application code would create a second
@@ -107,10 +117,7 @@ export async function saveEvent(formData: FormData) {
     }
   }
 
-  revalidatePath('/agenda')
-  revalidatePath('/espace-membres/agenda')
-  revalidatePath('/admin/agenda')
-  revalidatePath('/')
+  revalidateAgendaPaths()
   redirect('/admin/agenda')
 }
 
@@ -125,10 +132,7 @@ export async function deleteEvent(formData: FormData) {
   const { data, error } = await supabase.from('events').delete().eq('id', id).select('id')
   if (error || !data?.length) return { error: 'La suppression a échoué.' }
 
-  revalidatePath('/agenda')
-  revalidatePath('/espace-membres/agenda')
-  revalidatePath('/admin/agenda')
-  revalidatePath('/')
+  revalidateAgendaPaths()
   redirect('/admin/agenda')
 }
 
@@ -232,10 +236,7 @@ export async function saveSeries(formData: FormData) {
     if (error || !data?.length) return { error: "L'enregistrement a échoué." }
   }
 
-  revalidatePath('/agenda')
-  revalidatePath('/espace-membres/agenda')
-  revalidatePath('/admin/agenda')
-  revalidatePath('/')
+  revalidateAgendaPaths()
   redirect('/admin/agenda')
 }
 
@@ -250,10 +251,7 @@ export async function deleteSeries(formData: FormData) {
   const { data, error } = await supabase.from('event_series').delete().eq('id', id).select('id')
   if (error || !data?.length) return { error: 'La suppression a échoué.' }
 
-  revalidatePath('/agenda')
-  revalidatePath('/espace-membres/agenda')
-  revalidatePath('/admin/agenda')
-  revalidatePath('/')
+  revalidateAgendaPaths()
   redirect('/admin/agenda')
 }
 
@@ -285,10 +283,7 @@ export async function addSeriesException(formData: FormData) {
   }
   if (!data?.length) return { error: "L'enregistrement a échoué." }
 
-  revalidatePath('/agenda')
-  revalidatePath('/espace-membres/agenda')
-  revalidatePath('/admin/agenda')
-  revalidatePath('/')
+  revalidateAgendaPaths()
   redirect(`/admin/agenda/series/${seriesId}`)
 }
 
@@ -309,9 +304,6 @@ export async function removeSeriesException(formData: FormData) {
 
   if (error || !data?.length) return { error: 'La suppression a échoué.' }
 
-  revalidatePath('/agenda')
-  revalidatePath('/espace-membres/agenda')
-  revalidatePath('/admin/agenda')
-  revalidatePath('/')
+  revalidateAgendaPaths()
   redirect(`/admin/agenda/series/${seriesId}`)
 }

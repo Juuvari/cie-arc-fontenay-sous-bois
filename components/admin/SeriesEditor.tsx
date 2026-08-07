@@ -45,7 +45,10 @@ const WEEKDAYS = [
   { value: 7, label: 'Dimanche' },
 ]
 
-type FormState = { error?: string; saved?: boolean }
+// No `saved` field: saveSeries redirect()s on success, same reasoning as
+// EventEditor's FormState — the success path never returns to this action,
+// so a rendered "saved" state was dead code.
+type FormState = { error?: string }
 
 /** Parse a 'YYYY-MM-DD' string into the instant of its Paris midnight. */
 function dateStringToParisMidnight(value: string): Date {
@@ -90,6 +93,14 @@ function RemoveExceptionForm({ seriesId, cancelledOn }: { seriesId: string; canc
         type="submit"
         disabled={pending}
         className="label-caps text-xs text-secondaire hover:text-foret disabled:opacity-60"
+        onClick={(e) => {
+          // Same confirmation both delete buttons on this page already
+          // require: restoring a cancelled session puts it back on the
+          // public calendar immediately, on redirect, with no undo.
+          if (!confirm(`Rétablir la séance du ${formatCancelledOn(cancelledOn)} ?`)) {
+            e.preventDefault()
+          }
+        }}
       >
         {pending ? 'Retrait…' : 'Retirer'}
       </button>
@@ -129,7 +140,7 @@ export function SeriesEditor({
     async (_prev, formData) => {
       formData.set('content', JSON.stringify(editor?.getJSON() ?? EMPTY_DOC))
       const result = await saveSeries(formData)
-      return result ?? { saved: true }
+      return result ?? {}
     },
     {},
   )
@@ -284,7 +295,6 @@ export function SeriesEditor({
         </label>
 
         {state.error && <p role="alert" className="text-sm text-alerte">{state.error}</p>}
-        {state.saved && <p role="status" className="text-sm text-foret">Série enregistrée.</p>}
 
         <button type="submit" disabled={pending}
           className="label-caps self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60">

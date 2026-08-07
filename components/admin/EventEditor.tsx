@@ -26,7 +26,11 @@ export type EventFormValues = {
 
 const EMPTY_DOC: TipTapDoc = { type: 'doc', content: [] }
 
-type FormState = { error?: string; saved?: boolean }
+// No `saved` field: saveEvent redirect()s on success, which throws and
+// unwinds past this action before it ever returns — the success path never
+// reaches `return result ?? { saved: true }` below, so a rendered "saved"
+// state was dead code.
+type FormState = { error?: string }
 
 export function EventEditor({
   categories,
@@ -58,7 +62,7 @@ export function EventEditor({
     async (_prev, formData) => {
       formData.set('content', JSON.stringify(editor?.getJSON() ?? EMPTY_DOC))
       const result = await saveEvent(formData)
-      return result ?? { saved: true }
+      return result ?? {}
     },
     {},
   )
@@ -155,7 +159,6 @@ export function EventEditor({
       </label>
 
       {state.error && <p role="alert" className="text-sm text-alerte">{state.error}</p>}
-      {state.saved && <p role="status" className="text-sm text-foret">Événement enregistré.</p>}
 
       <button type="submit" disabled={pending}
         className="label-caps self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60">

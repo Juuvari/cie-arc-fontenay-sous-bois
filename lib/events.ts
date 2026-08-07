@@ -204,7 +204,10 @@ export async function listUpcomingPublicEvents(
   const { data, error } = await supabase
     .from('events')
     .select(EVENT_COLUMNS)
-    .eq('visibility', 'public')
+    // .in(), not .eq('visibility', 'public'): the same VISIBILITIES map
+    // listAgenda uses, so "what counts as public" has one definition, not
+    // two that can drift apart.
+    .in('visibility', VISIBILITIES.public)
     .or(`ends_at.gte.${now},and(ends_at.is.null,starts_at.gte.${now})`)
     .order('starts_at')
     // A negative limit is a caller bug, not a database outage: PostgREST
