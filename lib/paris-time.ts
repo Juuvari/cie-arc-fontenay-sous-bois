@@ -125,3 +125,83 @@ export function formatParisDate(instant: Date): string {
 export function formatParisDayMonth(instant: Date): string {
   return withOrdinalDay(DAY_MONTH_FORMAT, instant)
 }
+
+/** Strips a trailing " <year>" from a formatParisDate() string, so a range
+ * spanning one calendar year can drop its redundant first year: "du samedi
+ * 15 mai au mardi 15 juin 2027" rather than repeating "2027" twice. */
+function withoutTrailingYear(dateLabel: string, year: number): string {
+  const suffix = ` ${year}`
+  return dateLabel.endsWith(suffix) ? dateLabel.slice(0, -suffix.length) : dateLabel
+}
+
+/**
+ * The one date/time line every agenda surface renders for an event, so the
+ * five shapes below (and, critically, whether an end *date* ever appears)
+ * are decided in one place instead of four.
+ *
+ * "Same day" and "different days" compare Paris **civil dates** via
+ * parisParts, not the raw instants — an event from 23h00 to 01h00 crosses
+ * midnight in Paris and must read as a range even though it's under two
+ * hours long.
+ *
+ * - same Paris day, timed: "mardi 1er septembre 2026 — 18h00 à 20h30"
+ * - same Paris day, timed, no end time: "mardi 1er septembre 2026 — 18h00"
+ * - same Paris day, all-day: "mardi 1er septembre 2026"
+ * - different Paris days, timed: "du samedi 15 mai 2027 à 10h00 au mardi 15
+ *   juin 2027 à 20h00"
+ * - different Paris days, all-day: "du samedi 15 mai au mardi 15 juin 2027"
+ */
+export function formatParisWhen(startsAt: Date, endsAt: Date | null, allDay: boolean): string {
+  const startDate = formatParisDate(startsAt)
+
+  if (!endsAt) {
+    if (allDay) return startDate
+    return `${startDate} — ${formatParisTime(startsAt)}`
+  }
+
+  const start = parisParts(startsAt)
+  const end = parisParts(endsAt)
+  const sameDay = start.year === end.year && start.month === end.month && start.day === end.day
+
+  if (sameDay) {
+    if (allDay) return startDate
+    return `${startDate} — ${formatParisTime(startsAt)} à ${formatParisTime(endsAt)}`
+  }
+
+  const endDate = formatParisDate(endsAt)
+  if (allDay) {
+    const trimmedStart = start.year === end.year ? withoutTrailingYear(startDate, start.year) : startDate
+    return `du ${trimmedStart} au ${endDate}`
+  }
+
+  return `du ${startDate} à ${formatParisTime(startsAt)} au ${endDate} à ${formatParisTime(endsAt)}`
+}
+
+/**
+ * The compact variant for a month grid cell, where the day is already
+ * established by the cell itself — repeating "mardi 1er septembre 2026"
+ * inside the cell would be pure noise, and on a phone-width column it
+ * breaks the layout. Two shapes only:
+ *
+ * - a same-Paris-day entry (or one with no end at all): the bare time —
+ *   "18h00" — or "" for an all-day entry, so nothing renders below the
+ *   title at all.
+ * - a multi-day entry: "jusqu'au 15 juin", naming only the end date, since
+ *   the grid places a multi-day entry on a single cell (its own start day,
+ *   or the 1st of a later month it merely runs through — see MonthGrid) and
+ *   this is what tells a reader it continues past that cell.
+ *
+ * Same Paris-civil-date comparison as formatParisWhen, for the same reason:
+ * an entry crossing midnight in Paris must read as spanning two days.
+ */
+export function formatParisWhenCompact(startsAt: Date, endsAt: Date | null, allDay: boolean): string {
+  if (!endsAt) return allDay ? '' : formatParisTime(startsAt)
+
+  const start = parisParts(startsAt)
+  const end = parisParts(endsAt)
+  const sameDay = start.year === end.year && start.month === end.month && start.day === end.day
+
+  if (sameDay) return allDay ? '' : formatParisTime(startsAt)
+
+  return `jusqu'au ${formatParisDayMonth(endsAt)}`
+}
