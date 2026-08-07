@@ -21,6 +21,7 @@ export async function AdminNav({ displayName }: { displayName: string }) {
         <span className="label-caps mr-auto text-foret">Administration</span>
         <Link href="/admin/articles" className="label-caps text-foret">Articles</Link>
         <Link href="/admin/galerie" className="label-caps text-foret">Galerie</Link>
+        <Link href="/admin/agenda" className="label-caps text-foret">Agenda</Link>
         {isAdmin && (
           <Link href="/admin/membres" className="label-caps text-foret">
             {pendingCount > 0 ? `Membres (${pendingCount})` : 'Membres'}

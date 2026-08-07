@@ -2,12 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { NAV_ITEMS, isActive } from '@/lib/nav'
 
 describe('NAV_ITEMS', () => {
-  it('lists the six top-level sections in order', () => {
+  it('lists the seven top-level sections in order', () => {
     expect(NAV_ITEMS.map((item) => item.href)).toEqual([
       '/la-compagnie',
       '/tradition-et-chevalerie',
       '/pratiquer',
       '/actualites',
+      '/agenda',
       '/galerie',
       '/contacts',
     ])
@@ -19,9 +20,14 @@ describe('NAV_ITEMS', () => {
       'Tradition',
       'Pratiquer',
       'Actualités',
+      'Agenda',
       'Galerie',
       'Contact',
     ])
+  })
+
+  it('offers the agenda', () => {
+    expect(NAV_ITEMS.map((item) => item.href)).toContain('/agenda')
   })
 })
 
@@ -45,5 +51,10 @@ describe('isActive', () => {
   it('matches the homepage only exactly', () => {
     expect(isActive('/', '/')).toBe(true)
     expect(isActive('/galerie', '/')).toBe(false)
+  })
+
+  it('does not mark the agenda active on a similarly named path', () => {
+    expect(isActive('/agenda-des-clubs', '/agenda')).toBe(false)
+    expect(isActive('/agenda/concours-en-salle-2026', '/agenda')).toBe(true)
   })
 })
