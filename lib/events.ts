@@ -194,12 +194,18 @@ export async function listUpcomingPublicEvents(
   limit = 3,
 ): Promise<{ events: AgendaEntry[]; unavailable: boolean }> {
   const supabase = await createServerClient()
+  const now = new Date().toISOString()
 
+  // Currently-running, not just not-yet-started: the prix général runs
+  // several weeks, and a filter on `starts_at` alone would drop it from the
+  // homepage for the whole time guests are actually arriving and shooting.
+  // An event with no `ends_at` is a point in time, so it counts as upcoming
+  // only if its start is still ahead — that is the second branch of the `or`.
   const { data, error } = await supabase
     .from('events')
     .select(EVENT_COLUMNS)
     .eq('visibility', 'public')
-    .gte('starts_at', new Date().toISOString())
+    .or(`ends_at.gte.${now},and(ends_at.is.null,starts_at.gte.${now})`)
     .order('starts_at')
     // A negative limit is a caller bug, not a database outage: PostgREST
     // rejects it with PGRST103, which would otherwise show the

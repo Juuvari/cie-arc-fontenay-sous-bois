@@ -733,6 +733,61 @@ test('a publisher deletes a series and its cancelled dates go with it', async ({
   }
 })
 
+test('the homepage lists an upcoming public event and no training occurrence', async ({ page }) => {
+  const seriesTitle = `Entraînement homepage ${STAMP}`
+  const eventTitle = `Concours homepage ${STAMP}`
+  const eventSlug = `agenda-homepage-${STAMP}`
+  const today = new Date()
+
+  // Seven days out, computed from milliseconds rather than setMonth/setDate
+  // arithmetic — the FIXED_MONTH comment above warns that a fixture rolling
+  // across a month boundary is exactly what starts failing near month-end;
+  // millisecond arithmetic has no such edge. Far enough ahead that a slow
+  // local build/start can't tip it into the past by the time the test runs,
+  // and — because every other event and series fixture in this file sits in
+  // 2027 — still the soonest public event in the table, so it survives
+  // listUpcomingPublicEvents' limit of 3 instead of being pushed out by a
+  // fixture dated further out.
+  const soonInstant = new Date(today.getTime() + 7 * 86_400_000).toISOString()
+  const seasonStart = today.toISOString().slice(0, 10)
+  const seasonEnd = new Date(today.getTime() + 90 * 86_400_000).toISOString().slice(0, 10)
+
+  const { error: eventError } = await admin.from('events').insert({
+    slug: eventSlug,
+    title: eventTitle,
+    category_slug: 'concours',
+    visibility: 'public',
+    place: '',
+    excerpt: '',
+    starts_at: soonInstant,
+  })
+  if (eventError) throw eventError
+
+  const { error: seriesError } = await admin.from('event_series').insert({
+    title: seriesTitle,
+    category_slug: 'entrainement',
+    visibility: 'public',
+    place: '',
+    excerpt: '',
+    weekday: 1,
+    starts_time: '18:00',
+    season_start: seasonStart,
+    season_end: seasonEnd,
+  })
+  if (seriesError) throw seriesError
+
+  try {
+    await page.goto('/')
+    await expect(page.getByText(eventTitle)).toBeVisible()
+    // The rule the section exists to enforce: the weekly routine stays off
+    // the homepage even though it is public and imminent.
+    await expect(page.getByText(seriesTitle)).toHaveCount(0)
+  } finally {
+    await admin.from('events').delete().eq('slug', eventSlug)
+    await admin.from('event_series').delete().eq('title', seriesTitle)
+  }
+})
+
 test('saving an event with an unrecognised visibility is rejected, not coerced to brouillon', async ({
   page,
 }) => {

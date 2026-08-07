@@ -11,6 +11,16 @@ import { renderToStaticMarkup } from 'react-dom/server'
 const listPublishedPosts = vi.fn()
 
 vi.mock('@/lib/posts', () => ({ listPublishedPosts }))
+// UpcomingEvents is its own async server component rendered inside Home.
+// react-dom/server's renderToStaticMarkup — a synchronous, non-Flight
+// renderer — cannot render an async component nested in JSX at all (it
+// suspends with "A component suspended while responding to synchronous
+// input" regardless of how fast its data call resolves); only Next's actual
+// RSC runtime supports that. This file's own subject is Home's Actualités
+// wiring, so the fix is to stub UpcomingEvents out as an ordinary sync
+// component rather than pull in Flight-rendering machinery for an unrelated
+// section.
+vi.mock('@/components/home/UpcomingEvents', () => ({ UpcomingEvents: () => null }))
 
 const { default: Home } = await import('@/app/(public)/page')
 

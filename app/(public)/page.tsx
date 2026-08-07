@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Hero } from '@/components/home/Hero'
+import { UpcomingEvents } from '@/components/home/UpcomingEvents'
 import { DisciplinesGrid } from '@/components/home/DisciplinesGrid'
 import { PraticalInfo } from '@/components/home/PraticalInfo'
 import { NewsCard } from '@/components/news/NewsCard'
@@ -38,6 +39,8 @@ export default async function Home() {
           </>
         )}
       </section>
+
+      <UpcomingEvents />
 
       <DisciplinesGrid />
       <PraticalInfo />
