@@ -152,3 +152,18 @@ test('the members’ agenda does not carry the public group sub-nav', async ({ p
   await page.goto('/agenda')
   await expect(page.getByRole('navigation', { name: 'Vie de la compagnie' })).toBeVisible()
 })
+
+test('the footer sitemap still reaches all three grouped pages', async ({ page }) => {
+  await page.goto('/')
+  const sitemap = page.getByRole('navigation', { name: 'Plan du site' })
+  for (const [label, href] of [
+    ['Actualités', '/actualites'],
+    ['Agenda', '/agenda'],
+    ['Galerie', '/galerie'],
+  ]) {
+    await expect(sitemap.getByRole('link', { name: label, exact: true })).toHaveAttribute(
+      'href',
+      href,
+    )
+  }
+})

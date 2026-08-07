@@ -1,11 +1,10 @@
 import Link from 'next/link'
-import { NAV_ITEMS } from '@/lib/nav'
+import { NAV_ITEMS, VIE_ITEMS } from '@/lib/nav'
 import { listContentPages } from '@/lib/content'
 import { getSectionChildren } from '@/lib/section-nav'
 
-// Sections (as opposed to the childless top-level destinations like
-// Actualités or Galerie) are the NAV_ITEMS whose href matches a section
-// slug in the content tree.
+// Sections (as opposed to grouped or childless top-level destinations) are
+// the NAV_ITEMS whose href matches a section slug in the content tree.
 const SECTION_SLUGS = ['la-compagnie', 'tradition-et-chevalerie', 'pratiquer']
 
 export async function SiteFooter() {
@@ -13,6 +12,13 @@ export async function SiteFooter() {
 
   const groups = NAV_ITEMS.map((item) => {
     const sectionSlug = item.href.replace(/^\//, '')
+    if (item.alsoOwns) {
+      // The grouped nav item (currently just "Vie de la compagnie") has no
+      // section slug of its own to look up — its children are the group's
+      // own item list, Actualités included even though the heading already
+      // links there, so a visitor scanning for that word still finds it.
+      return { ...item, children: VIE_ITEMS }
+    }
     const children = SECTION_SLUGS.includes(sectionSlug)
       ? getSectionChildren(pages, sectionSlug)
       : []

@@ -19,7 +19,7 @@
 - **Tailwind named tokens only.** Arbitrary values are forbidden except the two that already exist repo-wide (`text-[#111F17]` in `Button.tsx` is one of them and may be reused verbatim).
 - **`label-caps` text requires 4.5:1 against its background.** `--laiton` measures 3.23:1 on `--parchemin` and `--laiton-clair` measures 1.71:1 — neither may be used for small text on parchment. `--foret` measures 10.57:1. Borders need only 3:1.
 - **Never assert a leak test passes without confirming it can fail.** Cycle 3 shipped an assertion that was structurally incapable of failing. Mutation-test every new leak assertion: break the code it guards, confirm the named test goes red, restore.
-- Run `npm run lint`, `npx tsc --noEmit`, `npm run test:unit`, and `npm run build` before every commit. The e2e suite runs at one worker by design (see `playwright.config.ts`).
+- Run `npm run lint`, `npx tsc --noEmit`, `npm test`, and `npm run build` before every commit. The e2e suite runs at one worker by design (see `playwright.config.ts`).
 
 ---
 
@@ -442,7 +442,7 @@ Temporarily delete `alsoOwns: ['/agenda', '/galerie']` from `NAV_ITEMS`. Run `np
 
 Run each and confirm PASS:
 ```bash
-npm run lint && npx tsc --noEmit && npm run test:unit && npm run build
+npm run lint && npx tsc --noEmit && npm test && npm run build
 ```
 
 - [ ] **Step 16: Commit**
@@ -703,7 +703,7 @@ With the app running, sign in, focus the account button, press Enter to open, pr
 - [ ] **Step 9: Full verification**
 
 ```bash
-npm run lint && npx tsc --noEmit && npm run test:unit && npm run build
+npm run lint && npx tsc --noEmit && npm test && npm run build
 ```
 
 - [ ] **Step 10: Commit**
@@ -883,7 +883,7 @@ Apply the same to every other literal in the file, and to any other test file th
 - [ ] **Step 9: Full verification**
 
 ```bash
-npm run lint && npx tsc --noEmit && npm run test:unit && npm run build
+npm run lint && npx tsc --noEmit && npm test && npm run build
 ```
 Expected: all PASS. No visual change has been made, so the e2e suite must also be untouched — run `npx playwright test tests/e2e/agenda.spec.ts` and confirm PASS.
 
@@ -1496,7 +1496,7 @@ Expected: PASS. The suite runs at one worker by design; do not change `playwrigh
 - [ ] **Step 17: Full verification**
 
 ```bash
-npm run lint && npx tsc --noEmit && npm run test:unit && npm run build
+npm run lint && npx tsc --noEmit && npm test && npm run build
 ```
 
 - [ ] **Step 18: Commit**
