@@ -11,7 +11,7 @@ export default async function GaleriePage() {
 
   return (
     <>
-      <SectionHeading kicker="En images" title="Galerie photos" level={1} />
+      <SectionHeading kicker="Vie de la compagnie" title="Galerie photos" level={1} />
 
       {unavailable ? (
         <p className="text-secondaire">

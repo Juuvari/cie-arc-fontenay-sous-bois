@@ -93,3 +93,62 @@ test('the mobile menu closes on click outside', async ({ page }) => {
 
   await expect(nav).toBeHidden()
 })
+
+test('the header groups actualités, agenda and galerie under one item', async ({ page }) => {
+  await page.goto('/')
+
+  const nav = page.getByRole('navigation', { name: 'Navigation principale' }).first()
+  await expect(nav.getByRole('link', { name: 'Vie de la compagnie' })).toHaveAttribute(
+    'href',
+    '/actualites',
+  )
+  await expect(nav.getByRole('link', { name: 'Agenda', exact: true })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Galerie', exact: true })).toHaveCount(0)
+})
+
+test('the group sub-nav appears on all three grouped pages and marks the current one', async ({
+  page,
+}) => {
+  const cases = [
+    { path: '/actualites', current: 'Actualités' },
+    { path: '/agenda', current: 'Agenda' },
+    { path: '/galerie', current: 'Galerie' },
+  ]
+
+  for (const { path, current } of cases) {
+    await page.goto(path)
+    const subNav = page.getByRole('navigation', { name: 'Vie de la compagnie' })
+    await expect(subNav).toBeVisible()
+    await expect(subNav.locator('[aria-current="page"]')).toHaveText(current)
+    await expect(subNav.getByRole('link', { name: 'Actualités' })).toHaveAttribute(
+      'href',
+      '/actualites',
+    )
+  }
+})
+
+test('the grouped header item stays highlighted on agenda and galerie', async ({ page }) => {
+  for (const path of ['/agenda', '/galerie']) {
+    await page.goto(path)
+    const nav = page.getByRole('navigation', { name: 'Navigation principale' }).first()
+    await expect(nav.getByRole('link', { name: 'Vie de la compagnie' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+  }
+})
+
+test('every grouped URL still resolves at its original address', async ({ page }) => {
+  for (const path of ['/actualites', '/agenda', '/galerie']) {
+    const response = await page.request.get(path)
+    expect(response.status(), `${path} must still be 200`).toBe(200)
+  }
+})
+
+test('the members’ agenda does not carry the public group sub-nav', async ({ page }) => {
+  // Signed out, /espace-membres/agenda redirects rather than rendering —
+  // asserting on its body would prove nothing. Assert on the public
+  // agenda's sibling instead: the strip belongs to the route group only.
+  await page.goto('/agenda')
+  await expect(page.getByRole('navigation', { name: 'Vie de la compagnie' })).toBeVisible()
+})

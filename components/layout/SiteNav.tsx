@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { NAV_ITEMS, isActive } from '@/lib/nav'
+import { NAV_ITEMS, isItemActive } from '@/lib/nav'
 import { AccountControl } from './AccountControl'
 
 // Kept as its own small client component rather than making SiteHeader (or
@@ -16,7 +16,7 @@ export function SiteNav() {
     <nav aria-label="Navigation principale" className="hidden md:block">
       <ul className="flex items-center gap-6">
         {NAV_ITEMS.map((item) => {
-          const active = isActive(pathname, item.href)
+          const active = isItemActive(pathname, item)
           return (
             <li key={item.href}>
               <Link

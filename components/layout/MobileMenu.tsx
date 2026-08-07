@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { NAV_ITEMS, isActive } from '@/lib/nav'
+import { NAV_ITEMS, isItemActive } from '@/lib/nav'
 import { AccountControl } from './AccountControl'
 
 export function MobileMenu() {
@@ -114,7 +114,7 @@ export function MobileMenu() {
       >
         <ul className="flex flex-col gap-4">
           {NAV_ITEMS.map((item, index) => {
-            const active = isActive(pathname, item.href)
+            const active = isItemActive(pathname, item)
             return (
               <li key={item.href}>
                 <Link
