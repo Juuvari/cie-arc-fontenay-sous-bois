@@ -4,8 +4,10 @@ Everything below needs a human. It is either an action I cannot take (creating
 accounts, entering credentials, changing DNS) or a fact only the club can
 confirm.
 
-State at handoff: 22 commits on `feat/events-calendar`, 272 unit tests passing,
-lint, typecheck and build clean. The site has been deployed since cycle 1.
+State at handoff: `npm test` passes in full, lint, typecheck and build clean.
+The site has been deployed since cycle 1. (A commit count and test count were
+tried here in earlier drafts and went stale each time a fix wave added its own
+commits — not worth repeating; run `npm test` yourself for the current number.)
 
 ---
 
@@ -41,11 +43,14 @@ confirms the schedule** — not before.
 The board-member names matter most: they are real people, and the source page
 was unreachable throughout. Have someone at the club read that page.
 
-### The list of titles, once the members' area ships
+### The list of titles
 
-Cycle 2 turns the club's titles into a fixed list in the database — a check
-constraint, so adding one later means a migration. Confirm the wording before
-that lands, not after.
+Cycle 2 turned the club's titles into a fixed list in the database —
+`profiles_titre_check` in `supabase/migrations/0008_member_directory.sql` — so
+adding or renaming one now means a migration, not a config change. Confirm the
+wording with the club before that migration is written, since a mistake here
+is more expensive to fix than it would have been before the list was fixed in
+the schema.
 
 **Fonctions au bureau** (these inflect — the label carries the inclusive form,
 since one label serves whoever holds the office): capitaine/président,
@@ -106,14 +111,18 @@ Then verify by hand: a real password reset arriving in an inbox, and a real
 signup producing an admin notification. Nothing in the test suite can see
 either.
 
-1. **Create the Supabase project.** Region `eu-west-3` (Paris) keeps member
-   data in the EU. Then `npx supabase link --project-ref <ref>` and
-   `npx supabase db push`.
+1. **Create the Supabase project — done.** Region `eu-west-3` (Paris) keeps
+   member data in the EU. Then `npx supabase link --project-ref <ref>` and
+   `npx supabase db push`. The project exists and is linked, and the schema
+   is pushed through `0007` (see "Where production stands" above) — the
+   remaining `db push` is for migrations `0008` and `0009`, not for creating
+   the project itself.
 
-2. **Set up Google sign-in.** The button is already in the code (on
-   `/connexion` and `/inscription`), but it does nothing — clicking it starts
-   an OAuth flow that will fail — until this is done. It cannot be tested
-   locally: it needs a real Google Cloud OAuth client, which needs an account.
+2. **Set up Google sign-in — done, verified by hand.** The button is in the
+   code (on `/connexion` and `/inscription`); the flow below is what makes it
+   work rather than fail. It could not be tested locally — it needs a real
+   Google Cloud OAuth client, which needs an account — so this was verified
+   by hand after deployment instead.
 
    - In [Google Cloud Console](https://console.cloud.google.com/), create a
      project (or use an existing one), configure the OAuth consent screen,
@@ -126,33 +135,37 @@ either.
    - In the Supabase dashboard, under Authentication → Providers, enable
      **Google** and paste in the client ID and client secret from the step
      above.
-   - **Verify by hand once, after deployment:** click "Continuer avec
-     Google" on the live site and confirm it lands on `/inscription/complement`
-     for a new account. This is the one part of sign-in that automated tests
-     cannot cover — a test that depends on Google's own login page fails for
-     reasons unrelated to this code.
+   - **Verified by hand:** clicking "Continuer avec Google" on the live site
+     lands on `/inscription/complement` for a new account. This was the one
+     part of sign-in that automated tests could not cover — a test that
+     depends on Google's own login page fails for reasons unrelated to this
+     code.
 
-3. **Add the production URL to Supabase's Redirect URLs allowlist.** In the
-   dashboard, under Authentication → URL Configuration, add the production
-   domain covering both `/auth/callback` and the reset path (a single
-   `https://<your-domain>/**` entry covers both, since password reset now
-   routes through `/auth/callback` too — see `lib/recovery.ts`). Without this,
-   **Google sign-in and password reset both silently fail**: Supabase's
+3. **Add the production URL to Supabase's Redirect URLs allowlist — done.**
+   This has to be in place for Google sign-in to complete at all (below), and
+   Google sign-in is verified working, so this step is done. In the
+   dashboard, under Authentication → URL Configuration, the production
+   domain is added covering both `/auth/callback` and the reset path (a
+   single `https://<your-domain>/**` entry covers both, since password reset
+   routes through `/auth/callback` too — see `lib/recovery.ts`). Without
+   this, **Google sign-in and password reset both silently fail**: Supabase's
    redirect allowlist drops the path and falls back to the bare site URL, the
    code is never exchanged, and the member lands on the home page as an
    anonymous visitor with no error anywhere. `supabase/config.toml`'s
-   `additional_redirect_urls` only binds the local stack, so this step has no
-   local equivalent to fall back on — it must be done by hand in the
-   dashboard.
+   `additional_redirect_urls` only binds the local stack, so this step had no
+   local equivalent to fall back on — it had to be done by hand in the
+   dashboard, and was.
 
-4. **Configure custom SMTP, pointing at Resend, before anyone relies on
-   password reset.** Use the domain already verified for the contact form.
-   Supabase's built-in email service is rate-limited to a handful of messages
-   per hour and sends from a shared domain that spam filters distrust — it is
-   documented as suitable for testing only. A password reset that hits that
-   limit or lands in spam is a feature that looks like it works and does not,
-   and the member has no way to tell you, because the broken thing is how you
-   would contact them. Do this in the Supabase dashboard, under
+4. **Custom SMTP, pointing at Resend, is configured — done, but still on the
+   sandbox sender.** Supabase's built-in email service is rate-limited to a
+   handful of messages per hour and sends from a shared domain that spam
+   filters distrust — it is documented as suitable for testing only, which is
+   why this was done ahead of anyone relying on password reset. It is not yet
+   pointed at the club's own domain, because that domain is not verified yet
+   (see "Where production stands" above) — it is on Resend's sandbox sender
+   for now, with the one-recipient limitation described there. Once the
+   domain is verified, update the from-address here to match (see the
+   three-place list above). This was done in the Supabase dashboard, under
    Authentication → SMTP Settings.
 
 5. **Disable signup on the hosted project.** This is the important one.
@@ -180,7 +193,9 @@ either.
    sharing one — posts are signed with the author's name, and access can be
    revoked individually.
 
-7. **Deploy to Vercel** and set, for Production and Preview:
+7. **Deploy to Vercel — done, and ongoing.** The site has been deployed since
+   cycle 1 (see "Where production stands" above), and each push redeploys it;
+   this is not a one-time step to re-run. For Production and Preview, set:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
    `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_RECIPIENT`,
    `CONTACT_SENDER`, `RATE_LIMIT_SALT`, `NEXT_PUBLIC_SITE_URL`.
@@ -244,10 +259,14 @@ either.
   This matters because the club wanted photos of members rather than equipment.
   Do swap the photo — just re-measure.
 
-- **`npm test` deletes posts.** The test suite clears the `posts` table using
-  the service-role key. There is now a guard refusing to run against anything
-  but a local database, but **never put production credentials in
-  `.env.local`.**
+- **`npm test` deletes posts, and all events and event series.** The test
+  suite clears the `posts` table using the service-role key. It also clears
+  `events` and `event_series` in full: `tests/rls/events.test.ts`'s
+  `seedAgenda()`, run from `beforeAll`, unconditionally deletes every row in
+  both tables before seeding its own fixtures — not just its own rows. A
+  reviewer hit this for real and lost seeded agenda data. There is now a
+  guard refusing to run against anything but a local database, but **never
+  put production credentials in `.env.local`.**
 
 ---
 
