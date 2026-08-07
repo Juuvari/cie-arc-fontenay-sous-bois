@@ -4,8 +4,8 @@ Everything below needs a human. It is either an action I cannot take (creating
 accounts, entering credentials, changing DNS) or a fact only the club can
 confirm.
 
-State at handoff: 47 commits on `feat/site-base`, 80 unit tests passing, lint,
-typecheck and build clean. The site has never been deployed.
+State at handoff: 22 commits on `feat/events-calendar`, 272 unit tests passing,
+lint, typecheck and build clean. The site has been deployed since cycle 1.
 
 ---
 
@@ -67,10 +67,17 @@ the rest of the tradition group.
 
 I did not do any of this. It needs accounts and credentials.
 
-### Where production stands, as of 2026-08-02
+### Where production stands, as of 2026-08-07
 
-Schema pushed (migrations through `0007`). **Google sign-in is live and
-verified by hand** — the one thing that could not be tested locally at all.
+Schema pushed through migration `0007`. **Two migrations are not yet on
+production: `0008` (the member directory, cycle 2) and `0009` (events,
+series and the agenda, this cycle).** Run `npx supabase db push` before
+either feature will work at all — until then, the agenda and directory
+pages are live in the deployed code but every query they make fails against
+tables that don't exist yet on the production database.
+
+**Google sign-in is live and verified by hand** — the one thing that could
+not be tested locally at all.
 
 **Email is on Resend's sandbox sender**, `onboarding@resend.dev`, pending the
 club's own domain. This works, with one limit that matters: the sandbox sender
@@ -203,6 +210,22 @@ either.
    confirm it 404s in a private window; upload a gallery photo; submit the
    contact form and confirm it arrives; open the site on a phone.
 
+   Added this cycle, once `npx supabase db push` has landed migration
+   `0009`:
+
+   - Create an event in the admin and see it appear on both `/agenda` and
+     the homepage's "Prochains événements".
+   - Create a `membres`-visibility event and confirm it 404s when opened in
+     a private window (signed out).
+   - Cancel one date of a recurring series and confirm that date's
+     occurrence disappears from the series on `/agenda` — and reappears if
+     the cancellation is removed.
+   - Give a cancelled date a reason, then confirm it is visible to a
+     publisher on the series' admin edit page and to nobody else — a
+     signed-out visitor or ordinary member has no route that reads
+     `event_series_exceptions.reason` at all (see the grants comment in
+     `supabase/migrations/0009_events.sql`).
+
 ---
 
 ## 3. Things that will break silently if you change them
@@ -237,6 +260,21 @@ None of these block launch. Listed so nobody rediscovers them from scratch.
 - `gallery.spec.ts` and `publishing.spec.ts` insert fixtures with no teardown,
   so repeated local end-to-end runs fail on duplicates. Harmless in CI today,
   which starts a fresh database, but it produces confusing local failures.
+- `tests/rls/events.test.ts` leaks fixtures the same way: `seedAgenda()` never
+  tears down after itself, and the run's rows (fixed slugs like
+  `agenda-public`) are left in the `events` and `event_series` tables. Worse
+  than the two files above in one respect — its `beforeAll` "cleans up" by
+  unconditionally deleting *every* row in both tables
+  (`.delete().neq('id', ZERO)`), not just its own fixtures, so it self-heals
+  on its own next run but would silently wipe any other agenda data present
+  in the local database at the time it runs.
+- An event whose `ends_at` falls exactly on a Paris month boundary (midnight,
+  the first of a month) appears on **both** that month's calendar and the
+  next one's. `listAgenda`'s overlap filter is `ends_at.gte.from`, and a
+  month's `to` is the next month's `from` — an end exactly on that instant
+  satisfies `gte` on both sides. Only matters for an event engineered to end
+  at exactly 00h00 Paris on the 1st; ordinary events (ending mid-afternoon,
+  or at 23h59) are unaffected.
 - `contact_rate_limit` rows are never pruned. The table only grows.
 - `app/admin/layout.tsx` discards the error from its profile lookup. It fails
   safe — a database blip denies access — but the person affected sees "Accès
@@ -245,6 +283,13 @@ None of these block launch. Listed so nobody rediscovers them from scratch.
   enumerate its own admins. Nothing public reads that column.
 - The mobile menu has no focus trap and does not return focus to its button on
   close. The gallery lightbox does both; the menu was never brought up to match.
+- Cancelling an out-of-season date on a series (a date outside
+  `season_start`–`season_end`, or not matching the series' weekday) is
+  accepted by `addSeriesException` and silently inert — the row is written
+  but `expandSeries` never generates an occurrence there for it to suppress.
+  No validation error, no visible effect either way.
+- `/admin/agenda` has no pagination. Fine at the club's current scale; would
+  need addressing if the events and series lists grow large.
 
 **Accepted as-is**
 
