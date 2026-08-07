@@ -13,7 +13,6 @@ const IN_A_WEEK = new Date(Date.now() + 7 * 86_400_000).toISOString()
 
 let publicSeriesId: string
 let membersSeriesId: string
-let draftSeriesId: string
 
 /**
  * Seeds one row at every rung of the ladder, for both tables. The rows a
@@ -91,7 +90,9 @@ async function seedAgenda() {
 
   publicSeriesId = series!.find((s) => s.visibility === 'public')!.id
   membersSeriesId = series!.find((s) => s.visibility === 'membres')!.id
-  draftSeriesId = series!.find((s) => s.visibility === 'brouillon')!.id
+  // The draft series is seeded but its id is never needed: the publisher
+  // test that proves drafts are readable asserts on titles, and the tests
+  // that prove they are *not* readable need it to exist, not to be named.
 
   await admin.from('event_series_exceptions').insert([
     { series_id: publicSeriesId, cancelled_on: '2026-12-22', reason: 'Vacances' },

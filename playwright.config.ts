@@ -11,6 +11,31 @@ for (const [key, value] of Object.entries(fileEnv)) {
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
+  // `fullyParallel: false` serialises tests *within* a file but still runs
+  // files concurrently across workers. One worker makes the whole run
+  // serial, and it is deliberate rather than cautious:
+  //
+  // `password-reset.spec.ts`'s "a member can complete a reset and sign in
+  // with the new password" fails intermittently under concurrency, landing
+  // on /connexion?erreur=lien with error_code=otp_expired — the recovery
+  // token in the delivered mail is rejected when it is followed. It passes
+  // when that file runs alone, and the whole suite passes at --workers=1.
+  //
+  // The root cause is NOT established. Three hypotheses were tested against
+  // the running stack and all three were disproved: the auth email budget
+  // (auth.rate_limit.email_sent, raised to 200 — still failed), the shared
+  // reset address in that spec (given its own address, requested once —
+  // still failed), and the verification/sign-in rate limits
+  // (token_verifications and sign_in_sign_ups raised to 3000 — still
+  // failed). Something in a concurrently running spec invalidates the
+  // recovery token; what, exactly, is unknown.
+  //
+  // Cycle 3 did not introduce the bug — it added roughly twenty tests, and
+  // the extra concurrency made a latent flake reproducible. Before this the
+  // suite was 64 tests and green. The cost of one worker is about 25
+  // seconds on a ~1.1 minute run; the cost of leaving it is a red suite
+  // that teaches people to re-run until it goes green.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   use: { baseURL: 'http://localhost:3000' },
   webServer: {

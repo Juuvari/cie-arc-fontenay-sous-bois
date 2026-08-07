@@ -66,29 +66,52 @@ test('the confirmation does not state whether an account exists', async ({ page 
 test('a member can complete a reset and sign in with the new password', async ({ page }) => {
   const NEW_PASSWORD = 'nouveau-mot-de-passe-73'
 
-  await submit(page, KNOWN)
-  const link = await readResetLink(KNOWN)
+  // Its own address, requested exactly once, rather than the shared KNOWN
+  // that the two tests above have already fired resets at — the same shape
+  // the two tests below use, and the one that has never been flaky.
+  //
+  // Every reset request rotates the recovery token server-side while GoTrue
+  // throttles how many mails actually leave, so reusing one address across
+  // several requests means the newest *delivered* mail can carry a token a
+  // later request already superseded. That is a real hazard and this avoids
+  // it — but it was NOT the cause of this test's intermittent
+  // otp_expired failure: the failure survived this change. See the note in
+  // playwright.config.ts on why the suite runs at one worker.
+  const RESET_EMAIL = `reset-complete-${Date.now()}@example.test`
+  const { data: subject, error: subjectError } = await admin.auth.admin.createUser({
+    email: RESET_EMAIL,
+    password: 'mot-de-passe-original-11',
+    email_confirm: true,
+  })
+  if (subjectError) throw subjectError
 
-  // Follow the link Mailpit actually delivered — not a URL we construct
-  // ourselves — so this test exercises the real GoTrue redirect chain
-  // (verify -> /auth/callback -> /mot-de-passe/nouveau) end to end.
-  await page.goto(link)
-  await expect(page).toHaveURL(/\/mot-de-passe\/nouveau/)
+  try {
+    await submit(page, RESET_EMAIL)
+    const link = await readResetLink(RESET_EMAIL)
 
-  await page.getByLabel('Nouveau mot de passe').fill(NEW_PASSWORD)
-  await page.getByLabel('Confirmer le mot de passe').fill(NEW_PASSWORD)
-  await page.getByRole('button', { name: 'Enregistrer' }).click()
+    // Follow the link Mailpit actually delivered — not a URL we construct
+    // ourselves — so this test exercises the real GoTrue redirect chain
+    // (verify -> /auth/callback -> /mot-de-passe/nouveau) end to end.
+    await page.goto(link)
+    await expect(page).toHaveURL(/\/mot-de-passe\/nouveau/)
 
-  await expect(page).toHaveURL(/\/connexion\?reinitialise=1/)
+    await page.getByLabel('Nouveau mot de passe').fill(NEW_PASSWORD)
+    await page.getByLabel('Confirmer le mot de passe').fill(NEW_PASSWORD)
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
 
-  await page.getByLabel('Adresse e-mail').fill(KNOWN)
-  await page.getByLabel('Mot de passe').fill(NEW_PASSWORD)
-  await page.getByRole('button', { name: 'Se connecter' }).click()
+    await expect(page).toHaveURL(/\/connexion\?reinitialise=1/)
 
-  // signIn() redirects to /admin/articles on any successful password
-  // authentication regardless of publisher status (see auth.spec.ts) —
-  // staying on /connexion means the password was rejected.
-  await expect(page).toHaveURL(/\/admin\/articles/)
+    await page.getByLabel('Adresse e-mail').fill(RESET_EMAIL)
+    await page.getByLabel('Mot de passe').fill(NEW_PASSWORD)
+    await page.getByRole('button', { name: 'Se connecter' }).click()
+
+    // signIn() redirects to /admin/articles on any successful password
+    // authentication regardless of publisher status (see auth.spec.ts) —
+    // staying on /connexion means the password was rejected.
+    await expect(page).toHaveURL(/\/admin\/articles/)
+  } finally {
+    await admin.auth.admin.deleteUser(subject.user.id)
+  }
 })
 
 test('a normally signed-in member cannot change their password without a reset link', async ({
