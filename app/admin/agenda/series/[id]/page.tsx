@@ -13,7 +13,11 @@ export default async function EditSeriesPage({
   const { id } = await params
   const supabase = await createServerClient()
 
-  const [{ data: series }, { data: categories }, { data: exceptionRows }] = await Promise.all([
+  const [
+    { data: series, error: seriesError },
+    { data: categories },
+    { data: exceptionRows },
+  ] = await Promise.all([
     supabase
       .from('event_series')
       .select(
@@ -28,6 +32,13 @@ export default async function EditSeriesPage({
     supabase.rpc('list_series_exceptions', { target: id }),
   ])
 
+  // Same rule as the event edit page: a query failure must not read as "this
+  // series does not exist". notFound() only fires once we know the read
+  // succeeded and simply found nothing.
+  if (seriesError) {
+    console.error(`admin/agenda/series/[id]: query failed for id "${id}"`, seriesError)
+    throw new Error('Impossible de charger cette série récurrente.')
+  }
   if (!series) notFound()
 
   return (

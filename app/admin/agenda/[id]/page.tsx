@@ -27,7 +27,7 @@ export default async function EditEventPage({
   const { id } = await params
   const supabase = await createServerClient()
 
-  const [{ data: event }, { data: categories }] = await Promise.all([
+  const [{ data: event, error: eventError }, { data: categories }] = await Promise.all([
     supabase
       .from('events')
       .select(
@@ -38,6 +38,16 @@ export default async function EditEventPage({
     supabase.from('event_categories').select('slug, label').order('sort_order'),
   ])
 
+  // A query failure must not 404 an outage (lib/events.ts states this rule
+  // for its own reads; this page has the same read and must honour it too):
+  // notFound() only when the query succeeded and genuinely found nothing.
+  // The thrown error surfaces through app/admin/error.tsx rather than
+  // telling a publisher their event does not exist when it's the database
+  // that's unreachable.
+  if (eventError) {
+    console.error(`admin/agenda/[id]: query failed for id "${id}"`, eventError)
+    throw new Error('Impossible de charger cet événement.')
+  }
   if (!event) notFound()
 
   const starts = toDateAndTimeInputs(new Date(event.starts_at))

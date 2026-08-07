@@ -35,7 +35,11 @@ function formatSeasonDate(dateString: string): string {
 export default async function AdminAgendaPage() {
   const supabase = await createServerClient()
 
-  const [{ data: events }, { data: series }, { data: categories }] = await Promise.all([
+  const [
+    { data: events, error: eventsError },
+    { data: series, error: seriesError },
+    { data: categories },
+  ] = await Promise.all([
     supabase
       .from('events')
       .select('id, title, starts_at, category_slug, visibility')
@@ -46,6 +50,13 @@ export default async function AdminAgendaPage() {
       .order('weekday'),
     supabase.from('event_categories').select('slug, label'),
   ])
+
+  // PostgREST returns `data === null` on a failed read, same as an empty
+  // one — without this, a database outage renders "Aucun événement pour le
+  // moment." to a publisher, indistinguishable from an actually-empty
+  // calendar. Same lib/events.ts rule this file's public counterpart follows.
+  if (eventsError) console.error('admin/agenda: events query failed', eventsError)
+  if (seriesError) console.error('admin/agenda: event_series query failed', seriesError)
 
   const categoryLabels = new Map((categories ?? []).map((c) => [c.slug, c.label]))
 
@@ -59,7 +70,9 @@ export default async function AdminAgendaPage() {
         </Link>
       </div>
 
-      {!events?.length ? (
+      {eventsError ? (
+        <p className="text-secondaire">L&apos;agenda est momentanément indisponible.</p>
+      ) : !events?.length ? (
         <p className="text-secondaire">Aucun événement pour le moment.</p>
       ) : (
         <ul className="divide-y divide-foret/10">
@@ -90,7 +103,11 @@ export default async function AdminAgendaPage() {
         </Link>
       </div>
 
-      {!series?.length ? (
+      {seriesError ? (
+        <p className="text-secondaire">
+          Les séries récurrentes sont momentanément indisponibles.
+        </p>
+      ) : !series?.length ? (
         <p className="text-secondaire">Aucune série récurrente pour le moment.</p>
       ) : (
         <ul className="divide-y divide-foret/10">
