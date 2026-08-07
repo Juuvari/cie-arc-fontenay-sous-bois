@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { listUpcomingPublicEvents } from '@/lib/events'
-import { formatParisDate, formatParisTime } from '@/lib/paris-time'
+import { formatParisWhen } from '@/lib/paris-time'
 
 /**
  * The next few one-off public events. Series occurrences are deliberately
@@ -32,8 +32,7 @@ export async function UpcomingEvents() {
                 <span className="label-caps block text-secondaire">{event.categoryLabel}</span>
                 <span className="mt-1 block text-foret">{event.title}</span>
                 <span className="mt-1 block text-sm text-secondaire">
-                  {formatParisDate(event.startsAt)}
-                  {!event.allDay && ` — ${formatParisTime(event.startsAt)}`}
+                  {formatParisWhen(event.startsAt, event.endsAt, event.allDay)}
                   {event.place && ` — ${event.place}`}
                 </span>
               </Link>

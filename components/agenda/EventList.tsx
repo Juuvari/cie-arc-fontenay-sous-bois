@@ -1,16 +1,6 @@
 import Link from 'next/link'
 import type { AgendaEntry } from '@/lib/events'
-import { formatParisDate, formatParisTime } from '@/lib/paris-time'
-
-function EntryTime({ entry }: { entry: AgendaEntry }) {
-  if (entry.allDay) return null
-  return (
-    <span className="text-sm text-secondaire">
-      {formatParisTime(entry.startsAt)}
-      {entry.endsAt ? ` – ${formatParisTime(entry.endsAt)}` : ''}
-    </span>
-  )
-}
+import { formatParisWhen } from '@/lib/paris-time'
 
 function EntryBody({ entry }: { entry: AgendaEntry }) {
   return (
@@ -18,7 +8,7 @@ function EntryBody({ entry }: { entry: AgendaEntry }) {
       <span className="label-caps block text-secondaire">{entry.categoryLabel}</span>
       <span className="mt-1 block text-foret">{entry.title}</span>
       <span className="mt-1 block text-sm text-secondaire">
-        {formatParisDate(entry.startsAt)} <EntryTime entry={entry} />
+        {formatParisWhen(entry.startsAt, entry.endsAt, entry.allDay)}
         {entry.place ? ` — ${entry.place}` : ''}
       </span>
     </>

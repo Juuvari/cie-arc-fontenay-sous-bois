@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import { getEvent } from '@/lib/events'
-import { formatParisDate, formatParisTime } from '@/lib/paris-time'
+import { formatParisWhen } from '@/lib/paris-time'
 import { renderTipTap } from '@/lib/tiptap/render'
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
@@ -27,9 +27,7 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
       <h1 className="mt-2 mb-4 text-3xl">{event.title}</h1>
 
       <p className="mb-6 text-secondaire">
-        {formatParisDate(event.startsAt)}
-        {!event.allDay && ` — ${formatParisTime(event.startsAt)}`}
-        {!event.allDay && event.endsAt && ` à ${formatParisTime(event.endsAt)}`}
+        {formatParisWhen(event.startsAt, event.endsAt, event.allDay)}
         {event.place && ` — ${event.place}`}
       </p>
 

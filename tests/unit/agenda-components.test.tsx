@@ -30,6 +30,19 @@ const training: AgendaEntry = {
   allDay: false,
 }
 
+// Mirrors the club's prix général: starts 15 May 2027, runs through 15 June
+// 2027. Used to prove F1's placement fix — the grid must place it in *both*
+// months' grids (on its own start day in May, on the 1st in June), not just
+// the month it starts in.
+const spanning: AgendaEntry = {
+  ...concours,
+  id: 'e3',
+  slug: 'prix-general-2027',
+  title: 'Prix général',
+  startsAt: new Date('2027-05-15T08:00:00Z'),
+  endsAt: new Date('2027-06-15T18:00:00Z'),
+}
+
 const allDay: AgendaEntry = {
   ...concours,
   id: 'e2',
@@ -118,6 +131,30 @@ describe('Agenda, month grid', () => {
     expect(day12).not.toContain('Entraînement adultes')
     expect(day15).toContain('Entraînement adultes')
     expect(day15).not.toContain('Concours en salle')
+  })
+
+  it('places a multi-month entry on its own start day in the month it starts', () => {
+    const html = render({ view: 'grille', entries: [spanning], year: 2027, month: 5 })
+    const cells = html.split('<td')
+    const day15 = cells.find((cell) => cell.includes('>15<'))
+    expect(day15).toBeDefined()
+    expect(day15).toContain('Prix général')
+  })
+
+  it('places a multi-month entry on the 1st of a later month it merely runs through', () => {
+    // The event started in May and is still running in June — it must not
+    // be dropped from June's grid, and it must land on the 1st (the first
+    // day of its span inside June), not on the 15th (its actual start day,
+    // which isn't in June at all) and not repeated across every cell.
+    const html = render({ view: 'grille', entries: [spanning], year: 2027, month: 6 })
+    const cells = html.split('<td')
+    const day1 = cells.find((cell) => cell.includes('>1<'))
+    const day15 = cells.find((cell) => cell.includes('>15<'))
+    expect(day1).toBeDefined()
+    expect(day1).toContain('Prix général')
+    expect(day15).not.toContain('Prix général')
+    // Not dumped into every cell either.
+    expect(html.split('Prix général')).toHaveLength(2)
   })
 
   it('offers navigation to the neighbouring months', () => {

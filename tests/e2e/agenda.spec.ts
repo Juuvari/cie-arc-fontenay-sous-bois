@@ -318,6 +318,26 @@ test('a multi-week event appears on every month it spans, and not beyond', async
   await expect(page.getByText(SPANNING_TITLE)).toHaveCount(0)
 })
 
+test('the grid view also shows the multi-week event on every month it spans', async ({
+  page,
+}) => {
+  // Coverage debt fixed alongside the list-view test above: the grid used to
+  // bucket every entry by parisDayKey(entry.startsAt) alone, so this exact
+  // fixture (15 May -> 15 June 2027) was fetched for June but silently
+  // dropped by the grid while still showing in June's list — the two views
+  // disagreed about what exists. Table cell text, not just page text: proves
+  // the entry landed inside the <table>, not merely somewhere on the page.
+  await page.goto('/agenda?vue=grille&mois=2027-05')
+  await expect(page.locator('table').getByText(SPANNING_TITLE)).toBeVisible()
+
+  await page.goto('/agenda?vue=grille&mois=2027-06')
+  await expect(page.locator('table').getByText(SPANNING_TITLE)).toBeVisible()
+
+  // Negative control: a month the event does not touch.
+  await page.goto('/agenda?vue=grille&mois=2027-07')
+  await expect(page.locator('table').getByText(SPANNING_TITLE)).toHaveCount(0)
+})
+
 test('a publisher creates a public event and it appears on the agenda', async ({ page }) => {
   const email = `agenda-auteur-${Date.now()}@example.test`
   const title = `Concours créé ${Date.now()}`
@@ -627,6 +647,10 @@ test('a publisher removes a cancelled date and the suppressed occurrence reappea
     // 'Retirer' }) would resolve to whichever renders first, which is *not*
     // the row under test here — exactly the ambiguity this test exists to
     // rule out.
+    // "Retirer" now confirms before restoring a cancelled session, the same
+    // as both delete buttons on this page; accepting is what proves this is
+    // the real removal, not just any click reaching the button.
+    page.once('dialog', (dialog) => dialog.accept())
     await rowToRemove.getByRole('button', { name: 'Retirer' }).click()
 
     // Same redirect-to-self shape as addSeriesException: the URL doesn't
