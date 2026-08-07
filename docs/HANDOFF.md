@@ -25,6 +25,7 @@ not be checked against a reachable source.
 | **Board and honorary member names** | `content/pages/la-compagnie/direction.mdx` | **UNVERIFIED** — source page returned HTTP 503 on every attempt |
 | **Inscription prices and forum dates** | `content/pages/pratiquer/inscription.mdx` | **UNVERIFIED** — same 503 |
 | **École de tir price (57 €)** | `content/pages/pratiquer/ecole-de-tir.mdx` | **UNVERIFIED** — same 503 |
+| **Event categories** | `supabase/migrations/0009_events.sql` | **UNVERIFIED** — confirm the four names with the club's assembly. Unlike the member titles, revising this is an `INSERT`/`UPDATE` in the Supabase dashboard, not a migration |
 
 The two ambiguous schedule rows, specifically, are inside the Gymnase
 Joliot-Curie block:
@@ -266,5 +267,6 @@ From the original design, deferred to their own future cycles: the shared
 competition calendar, carpooling, member accounts beyond publishing, migrating
 the legacy blog posts, and competition results tables.
 
-The database already carries the `member` role those features need, and the
-homepage leaves a place for "prochains concours".
+The database already carries the `member` role those features need. Cycle 3
+added the homepage's "Prochains événements" section itself — it does not
+merely leave a place for it.
