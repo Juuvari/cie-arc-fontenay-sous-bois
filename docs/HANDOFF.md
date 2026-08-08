@@ -241,9 +241,46 @@ either.
      `event_series_exceptions.reason` at all (see the grants comment in
      `supabase/migrations/0009_events.sql`).
 
+   Added by cycle 4 (the visual cleanup). **These need no migration** — that
+   cycle changed presentation only, so they can be checked the moment the
+   code deploys, independently of `db push`:
+
+   - The header shows five items. `Vie de la compagnie` opens `/actualites`
+     and stays underlined on `/agenda` and `/galerie` too.
+   - The sub-navigation strip appears on all three of those pages and on a
+     detail page under each, marking the right one as current.
+   - The footer's "Plan du site" still lists Actualités, Agenda and Galerie.
+     They moved under a group heading; if any is missing, the footer lost it.
+   - `Connexion` is a bordered button, clearly not one of the nav links.
+     Signed in, the header has exactly one control on the right, and
+     `Espace membres` lives inside its menu.
+   - On `/agenda?vue=grille`, click an event: the calendar splits open at
+     that event's week and shows its summary. Click it again to close.
+   - Do that for an event spanning two months, viewed from its **second**
+     month. The band must open on the first row of that month. If it opens
+     nothing, the placement rule has drifted (see §3).
+
 ---
 
 ## 3. Things that will break silently if you change them
+
+- **Loosening `parseOpen`'s slug pattern breaks every link on the calendar.**
+  `lib/agenda-params.ts` validates `?ouvert=` against
+  `^[a-z0-9]+(?:-[a-z0-9]+)*$`. That regex is not decoration: `Agenda.tsx`
+  interpolates the value straight into query strings **without**
+  `encodeURIComponent`, so it is the regex alone that keeps `&`, `#`, `/`
+  and `%` out. Widen the pattern — to allow accents, say — and a crafted
+  URL can inject a second `vue` or `mois` into every link the page builds.
+  If you ever need a looser pattern, add the encoding in the same commit.
+
+- **The calendar band and the day cells must agree on where an event sits.**
+  Both call `placementKey` in `lib/month-grid.ts`, which places an event
+  that began in an earlier month on the displayed month's first day. If
+  anyone re-derives that rule in the component instead — bucketing by the
+  event's real `starts_at` — a multi-week event like the prix général still
+  draws in the grid but its band silently opens nothing, because the week it
+  looks for is in a different month. Cycle 3 shipped this exact defect in
+  its sibling form; the single shared function is what prevents a repeat.
 
 - **Moving off Vercel breaks the contact form's rate limiter.** It keys on the
   `x-forwarded-for` header, which Vercel sets reliably. On ordinary Node or
