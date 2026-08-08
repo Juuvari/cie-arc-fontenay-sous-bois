@@ -53,8 +53,27 @@ describe('Permanences', () => {
         eventSlug="prix-general"
       />,
     )
-    expect(html).toContain('1/2')
+    expect(html).toContain('1 inscrit sur 2')
     expect(html).toContain('Jeanne Dupont')
+    // The count must be the real number, not a substring match against the
+    // viewer's own id or some other coincidental "1" in the markup.
+    expect(html).not.toContain(OTHER)
+  })
+
+  it('pluralises the count noun except at zero and one', () => {
+    const zero = renderToStaticMarkup(
+      <Permanences sessions={[session()]} viewerId={VIEWER} eventSlug="prix-general" />,
+    )
+    expect(zero).toContain('0 inscrit sur 2')
+
+    const two = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ memberIds: [VIEWER, OTHER], memberNames: ['Archer A', 'Archer B'] })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    expect(two).toContain('2 inscrits sur 2')
   })
 
   it('marks an understaffed session in words, not by colour alone', () => {
@@ -98,12 +117,49 @@ describe('Permanences', () => {
   })
 
   it('never puts the member id in the form — identity comes from the session', () => {
+    // memberIds includes VIEWER here (not the brief's empty-array fixture)
+    // so this test can actually see a leak through the roster line, not
+    // just through a hidden form field.
     const html = renderToStaticMarkup(
-      <Permanences sessions={[session()]} viewerId={VIEWER} eventSlug="prix-general" />,
+      <Permanences
+        sessions={[session({ memberIds: [VIEWER], memberNames: ['Moi'] })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
     )
     // A field naming the profile would be a parameter the caller controls,
     // and the policy would then be enforcing a value the attacker supplied.
     expect(html).not.toContain(VIEWER)
+  })
+
+  it('names the hidden fields the server actions read, by exact name', () => {
+    // roster-actions.ts reads formData.get('sessionId') and
+    // formData.get('slug') by name. Because the <form> action is a
+    // function whose return value the component discards, a renamed or
+    // deleted field fails silently at runtime — every join/leave becomes a
+    // no-op with no error and no visible symptom. These assertions are the
+    // only thing that catches that regression.
+    const html = renderToStaticMarkup(
+      <Permanences sessions={[session()]} viewerId={VIEWER} eventSlug="prix-general" />,
+    )
+    expect(html).toContain('name="sessionId"')
+    expect(html).toContain('name="slug"')
+  })
+
+  it('shows an unavailable message to a signed-in viewer instead of going silent', () => {
+    // Silent degradation here reads as "there is nothing to do", which is
+    // the costliest wrong answer during the permanences drive.
+    const html = renderToStaticMarkup(
+      <Permanences sessions={[]} viewerId={VIEWER} eventSlug="prix-general" unavailable />,
+    )
+    expect(html).toContain('Les permanences sont momentanément indisponibles.')
+  })
+
+  it('still renders nothing for an anonymous visitor even when unavailable', () => {
+    const html = renderToStaticMarkup(
+      <Permanences sessions={[]} viewerId={null} eventSlug="prix-general" unavailable />,
+    )
+    expect(html).toBe('')
   })
 
   it('shows the note when the club has filled one in', () => {

@@ -17,27 +17,41 @@ export type RosterSession = {
  *
  * There is no membership check here and there must not be one:
  * list_event_sessions() carries is_approved_member() in its own WHERE, so a
- * visitor, a pending member and a suspended member all receive an empty
- * list rather than an error. A check in this file would be a second
- * definition of the rule, free to drift from the first.
+ * signed-in caller who is pending or suspended receives an empty list
+ * rather than an error. A check in this file would be a second definition
+ * of the rule, free to drift from the first.
  *
  * viewerId comes back alongside because the block needs it to decide which
  * button to show — never to decide what the caller may see.
  */
 export async function loadRoster(
   eventId: string,
-): Promise<{ sessions: RosterSession[]; viewerId: string | null }> {
+): Promise<{ sessions: RosterSession[]; viewerId: string | null; unavailable: boolean }> {
   const supabase = await createServerClient()
 
-  const [{ data: userData }, { data, error }] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase.rpc('list_event_sessions', { p_event_id: eventId }),
-  ])
+  const { data: userData } = await supabase.auth.getUser()
+  const viewerId = userData?.user?.id ?? null
+
+  // Not a membership check: `execute on list_event_sessions` is revoked
+  // from `anon` at the database (supabase/migrations/0010_session_rosters.sql),
+  // so an anonymous caller gets 42501 permission denied before RLS or
+  // is_approved_member() ever runs. Skipping the call for a null viewer
+  // only avoids a round-trip that is guaranteed to fail and a console.error
+  // on every public event pageview — it cannot reveal a row Postgres would
+  // otherwise refuse, because a signed-in-but-unapproved caller still makes
+  // the call below and still gets the empty list is_approved_member()
+  // produces. Do not delete this as a duplicate of that policy.
+  if (!viewerId) return { sessions: [], viewerId: null, unavailable: false }
+
+  const { data, error } = await supabase.rpc('list_event_sessions', { p_event_id: eventId })
 
   if (error) {
-    // An outage must not read as "this event has no permanences".
+    // An outage must read as "unavailable", not as "this event has no
+    // permanences" — silence here is the costliest wrong answer the block
+    // can give during the permanences drive, because it tells a member
+    // there is nothing to do.
     console.error(`loadRoster failed for event "${eventId}":`, error)
-    return { sessions: [], viewerId: userData?.user?.id ?? null }
+    return { sessions: [], viewerId, unavailable: true }
   }
 
   const sessions = (data ?? []).map((row) => ({
@@ -50,5 +64,5 @@ export async function loadRoster(
     memberNames: row.member_names ?? [],
   }))
 
-  return { sessions, viewerId: userData?.user?.id ?? null }
+  return { sessions, viewerId, unavailable: false }
 }

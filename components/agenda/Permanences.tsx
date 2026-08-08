@@ -13,71 +13,95 @@ export function Permanences({
   sessions,
   viewerId,
   eventSlug,
+  unavailable = false,
 }: {
   sessions: RosterSession[]
   viewerId: string | null
   eventSlug: string
+  unavailable?: boolean
 }) {
-  if (sessions.length === 0 || !viewerId) return null
+  if (!viewerId) return null
+  if (!unavailable && sessions.length === 0) return null
 
   return (
     <section className="mt-10" aria-labelledby="permanences">
-      <h2 id="permanences" className="mb-2 text-2xl">
+      <h2 id="permanences" className="mt-0 mb-2 text-2xl">
         Permanences
       </h2>
-      <p className="mb-6 text-secondaire">
-        Inscrivez-vous sur les demi-journées où vous pouvez être présent.
-      </p>
 
-      <ul className="not-prose space-y-2">
-        {sessions.map((session) => {
-          const signedUp = session.memberIds.includes(viewerId)
-          const short = session.memberIds.length < session.target
+      {unavailable ? (
+        <p className="text-secondaire">Les permanences sont momentanément indisponibles.</p>
+      ) : (
+        <>
+          <p className="mb-6 text-secondaire">
+            Inscrivez-vous aux demi-journées où vous êtes disponible.
+          </p>
 
-          return (
-            <li
-              key={session.id}
-              className="rounded-sm bg-parchemin-2 p-4 sm:flex sm:items-start sm:justify-between sm:gap-4"
-            >
-              <div>
-                <p className="font-semibold text-foret">
-                  {formatSessionDate(session.sessionDate)} — {SLOT_LABELS[session.slot]}
-                </p>
+          <ul className="list-none space-y-2 pl-0 [&>li]:mb-0">
+            {sessions.map((session) => {
+              const signedUp = session.memberIds.includes(viewerId)
+              const short = session.memberIds.length < session.target
+              const count = session.memberIds.length
+              const inscritLabel = count <= 1 ? 'inscrit' : 'inscrits'
 
-                {session.note && <p className="mt-1 text-secondaire">{session.note}</p>}
-
-                <p className="mt-1 text-secondaire">
-                  {session.memberIds.length}/{session.target}
-                  {session.memberNames.length > 0 && ` — ${session.memberNames.join(', ')}`}
-                </p>
-
-                {/* In words, not by colour: a state communicated only by
-                    colour is communicated to some readers and not others. */}
-                {short && (
-                  <p className="label-caps mt-1 text-sauge">Il manque du monde</p>
-                )}
-              </div>
-
-              <form
-                action={async (formData) => {
-                  'use server'
-                  await (signedUp ? leaveSession : joinSession)(formData)
-                }}
-                className="mt-3 sm:mt-0"
-              >
-                <input type="hidden" name="sessionId" value={session.id} />
-                <input type="hidden" name="slug" value={eventSlug} />
-                <button
-                  type="submit"
-                  className="label-caps inline-block rounded-sm border border-foret px-4 py-2 font-semibold text-foret transition-colors hover:bg-foret hover:text-parchemin"
+              return (
+                <li
+                  key={session.id}
+                  className="rounded-sm bg-parchemin-2 p-4 sm:flex sm:items-start sm:justify-between sm:gap-4"
                 >
-                  {signedUp ? 'Me désinscrire' : 'Je m’inscris'}
-                </button>
-              </form>
-            </li>
-          )
-        })}
-      </ul>
+                  <div>
+                    <p className="font-semibold text-foret">
+                      {formatSessionDate(session.sessionDate)} — {SLOT_LABELS[session.slot]}
+                    </p>
+
+                    {session.note && <p className="mt-1 text-secondaire">{session.note}</p>}
+
+                    <p className="mt-1 text-secondaire">
+                      {count} {inscritLabel} sur {session.target}
+                      {session.memberNames.length > 0 && ` — ${session.memberNames.join(', ')}`}
+                    </p>
+
+                    {/* In words, not by colour: a state communicated only by
+                        colour is communicated to some readers and not others. */}
+                    {short && (
+                      <p className="label-caps mt-1 text-sauge">Il manque du monde</p>
+                    )}
+                  </div>
+
+                  <form
+                    action={async (formData) => {
+                      'use server'
+                      // The {error} result is discarded deliberately: this
+                      // form has no client-side script to read it (the
+                      // block is a plain server-rendered form, not a
+                      // useActionState consumer), and the wrapper exists
+                      // only to satisfy the void|Promise<void> shape a
+                      // Server Component's <form action> requires. Do not
+                      // let that discard hide a real bug — sessionId and
+                      // slug are read by name in roster-actions.ts, so
+                      // renaming or dropping either hidden input below
+                      // silently turns every join/leave into a no-op; the
+                      // component test asserts on both field names to
+                      // catch exactly that.
+                      await (signedUp ? leaveSession : joinSession)(formData)
+                    }}
+                    className="mt-3 sm:mt-0"
+                  >
+                    <input type="hidden" name="sessionId" value={session.id} />
+                    <input type="hidden" name="slug" value={eventSlug} />
+                    <button
+                      type="submit"
+                      className="label-caps inline-block rounded-sm border border-foret px-4 py-2 font-semibold text-foret transition-colors hover:bg-foret hover:text-parchemin"
+                    >
+                      {signedUp ? 'Me désinscrire' : 'Je m’inscris'}
+                    </button>
+                  </form>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
     </section>
   )
 }

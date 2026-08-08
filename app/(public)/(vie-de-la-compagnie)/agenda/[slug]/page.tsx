@@ -27,7 +27,7 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
   // second query. loadRoster returns an empty list for anyone RLS refuses,
   // and Permanences renders nothing for an empty list — there is no
   // visibility check on this path and there must not be one.
-  const { sessions, viewerId } = await loadRoster(event.id)
+  const { sessions, viewerId, unavailable } = await loadRoster(event.id)
 
   return (
     <article className="prose-club mx-auto max-w-2xl py-8">
@@ -41,7 +41,12 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
 
       {renderTipTap(event.content)}
 
-      <Permanences sessions={sessions} viewerId={viewerId} eventSlug={event.slug} />
+      <Permanences
+        sessions={sessions}
+        viewerId={viewerId}
+        eventSlug={event.slug}
+        unavailable={unavailable}
+      />
     </article>
   )
 }
