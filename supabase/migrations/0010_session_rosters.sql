@@ -118,6 +118,7 @@ returns table (
   member_names text[]
 )
 language sql
+stable
 security definer
 set search_path = public, pg_catalog
 as $$
@@ -128,11 +129,11 @@ as $$
     s.target,
     s.note,
     coalesce(
-      array_agg(p.id order by p.display_name) filter (where p.id is not null),
+      array_agg(p.id order by p.display_name, p.id) filter (where p.id is not null),
       '{}'::uuid[]
     ),
     coalesce(
-      array_agg(p.display_name order by p.display_name) filter (where p.id is not null),
+      array_agg(p.display_name order by p.display_name, p.id) filter (where p.id is not null),
       '{}'::text[]
     )
   from public.event_sessions s
@@ -151,5 +152,5 @@ $$;
 
 -- Cycle 1's functions carry Postgres's default PUBLIC execute grant. Not
 -- repeating that here.
-revoke execute on function public.list_event_sessions(uuid) from public;
+revoke execute on function public.list_event_sessions(uuid) from public, anon;
 grant execute on function public.list_event_sessions(uuid) to authenticated;

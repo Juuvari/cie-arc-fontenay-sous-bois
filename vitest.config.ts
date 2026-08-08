@@ -17,5 +17,14 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/unit/**/*.test.{ts,tsx}', 'tests/rls/**/*.test.ts'],
+    // The RLS suite's files all hit the same local Postgres and several
+    // (events.test.ts, sessions.test.ts) wipe shared tables in their own
+    // beforeAll. Vitest's default file parallelism runs files in separate
+    // workers against that one database, so two suites' wipes and seeds can
+    // interleave — a cross-file race, not a flaky test. Same class of bug as
+    // playwright.config.ts's `workers: 1` (see commit 6f62c45) forcing the
+    // whole run serial rather than trying to scope teardown per file. Do not
+    // re-parallelise this for speed; the database is the shared resource.
+    fileParallelism: false,
   },
 })
