@@ -165,6 +165,44 @@ export type Database = {
           },
         ]
       }
+      event_sessions: {
+        Row: {
+          created_at: string
+          event_id: string
+          id: string
+          note: string
+          session_date: string
+          slot: string
+          target: number
+        }
+        Insert: {
+          created_at?: string
+          event_id: string
+          id?: string
+          note?: string
+          session_date: string
+          slot: string
+          target?: number
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          id?: string
+          note?: string
+          session_date?: string
+          slot?: string
+          target?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_sessions_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       events: {
         Row: {
           all_day: boolean
@@ -416,6 +454,39 @@ export type Database = {
           },
         ]
       }
+      session_signups: {
+        Row: {
+          created_at: string
+          profile_id: string
+          session_id: string
+        }
+        Insert: {
+          created_at?: string
+          profile_id: string
+          session_id: string
+        }
+        Update: {
+          created_at?: string
+          profile_id?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_signups_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "session_signups_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "event_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       signup_notification_log: {
         Row: {
           bucket: string
@@ -452,6 +523,18 @@ export type Database = {
           id: string
           phone: string
           titre: string
+        }[]
+      }
+      list_event_sessions: {
+        Args: { p_event_id: string }
+        Returns: {
+          id: string
+          member_ids: string[]
+          member_names: string[]
+          note: string
+          session_date: string
+          slot: string
+          target: number
         }[]
       }
       list_series_exceptions: {
