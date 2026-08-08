@@ -1,7 +1,9 @@
 import { notFound } from 'next/navigation'
 import { getEvent } from '@/lib/events'
+import { loadRoster } from '@/lib/rosters'
 import { formatParisWhen } from '@/lib/paris-time'
 import { renderTipTap } from '@/lib/tiptap/render'
+import { Permanences } from '@/components/agenda/Permanences'
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -21,6 +23,12 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
   const event = await getEvent(slug)
   if (!event) notFound()
 
+  // Runs after the 404 check, so an event the caller may not see costs no
+  // second query. loadRoster returns an empty list for anyone RLS refuses,
+  // and Permanences renders nothing for an empty list — there is no
+  // visibility check on this path and there must not be one.
+  const { sessions, viewerId, unavailable } = await loadRoster(event.id)
+
   return (
     <article className="prose-club mx-auto max-w-2xl py-8">
       <span className="label-caps block text-secondaire">{event.categoryLabel}</span>
@@ -32,6 +40,13 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
       </p>
 
       {renderTipTap(event.content)}
+
+      <Permanences
+        sessions={sessions}
+        viewerId={viewerId}
+        eventSlug={event.slug}
+        unavailable={unavailable}
+      />
     </article>
   )
 }

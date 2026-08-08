@@ -1,0 +1,356 @@
+'use client'
+
+import { useActionState } from 'react'
+import { formatSessionDate, SLOT_LABELS } from '@/lib/sessions'
+import type { RosterSession } from '@/lib/rosters'
+import {
+  addMemberToSession,
+  deleteSession,
+  generateRoster,
+  removeMemberFromSession,
+  updateSession,
+} from '@/app/admin/agenda/permanences-actions'
+
+type FormState = { error?: string | null }
+
+const WEEKDAYS = [
+  { value: 1, label: 'Lundi' },
+  { value: 2, label: 'Mardi' },
+  { value: 3, label: 'Mercredi' },
+  { value: 4, label: 'Jeudi' },
+  { value: 5, label: 'Vendredi' },
+  { value: 6, label: 'Samedi' },
+  { value: 0, label: 'Dimanche' },
+]
+
+/**
+ * The four server actions this screen calls all return `{ error }` — none
+ * of them redirect() the way saveEvent/saveSeries do — so, following
+ * EventEditor/SeriesEditor's convention (app/admin/agenda/actions.ts),
+ * every form here goes through useActionState rather than passing the
+ * server action to `action` directly: a `<form action={fn}>` requires fn
+ * to return void, and it is what surfaces `state.error` to the admin
+ * instead of failing silently. This is the one deviation from the brief's
+ * literal code, which passed the actions straight through and did not
+ * render their error returns.
+ */
+function RemoveMemberForm({
+  sessionId,
+  memberId,
+  memberName,
+  eventId,
+  eventSlug,
+}: {
+  sessionId: string
+  memberId: string
+  memberName: string
+  eventId: string
+  eventSlug: string
+}) {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => {
+      const result = await removeMemberFromSession(formData)
+      return result ?? {}
+    },
+    {},
+  )
+
+  return (
+    <form action={formAction} className="flex items-center gap-1">
+      <input type="hidden" name="sessionId" value={sessionId} />
+      <input type="hidden" name="memberId" value={memberId} />
+      <input type="hidden" name="eventId" value={eventId} />
+      <input type="hidden" name="slug" value={eventSlug} />
+      <span>{memberName}</span>
+      <button
+        type="submit"
+        disabled={pending}
+        aria-label={`Retirer ${memberName}`}
+        className="text-sauge disabled:opacity-60"
+      >
+        ×
+      </button>
+      {state.error && <p role="alert" className="text-alerte">{state.error}</p>}
+    </form>
+  )
+}
+
+function GenerateRosterForm({ eventId, eventSlug }: { eventId: string; eventSlug: string }) {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => {
+      const result = await generateRoster(formData)
+      return result ?? {}
+    },
+    {},
+  )
+
+  return (
+    <section className="mb-10 rounded-sm bg-parchemin-2 p-6">
+      <h2 className="mb-4 text-xl">Générer des demi-journées</h2>
+      <form action={formAction} className="space-y-4">
+        <input type="hidden" name="eventId" value={eventId} />
+        <input type="hidden" name="slug" value={eventSlug} />
+
+        <div className="flex flex-wrap gap-4">
+          <label className="block">
+            <span className="label-caps block text-foret">Du</span>
+            <input type="date" name="from" required className="mt-1 rounded-sm border p-2" />
+          </label>
+          <label className="block">
+            <span className="label-caps block text-foret">Au</span>
+            <input type="date" name="to" required className="mt-1 rounded-sm border p-2" />
+          </label>
+          <label className="block">
+            <span className="label-caps block text-foret">Personnes par demi-journée</span>
+            <input
+              type="number"
+              name="target"
+              min={0}
+              defaultValue={1}
+              className="mt-1 w-24 rounded-sm border p-2"
+            />
+            {/* The club has not confirmed this number. Saying so on the
+                screen is what keeps a placeholder from becoming a fact. */}
+            <span className="mt-1 block text-secondaire">À confirmer avec le bureau.</span>
+          </label>
+        </div>
+
+        <fieldset>
+          <legend className="label-caps text-foret">Jours</legend>
+          <div className="mt-1 flex flex-wrap gap-4">
+            {WEEKDAYS.map((day) => (
+              <label key={day.value} className="flex items-center gap-2">
+                <input type="checkbox" name="weekdays" value={day.value} />
+                {day.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="label-caps text-foret">Demi-journées</legend>
+          <div className="mt-1 flex flex-wrap gap-4">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" name="slots" value="matin" defaultChecked />
+              {SLOT_LABELS.matin}
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" name="slots" value="apres_midi" defaultChecked />
+              {SLOT_LABELS.apres_midi}
+            </label>
+          </div>
+        </fieldset>
+
+        <button
+          type="submit"
+          disabled={pending}
+          className="label-caps inline-block rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60"
+        >
+          {pending ? 'Génération…' : 'Générer'}
+        </button>
+        <p className="text-secondaire">
+          Relancer la génération ajoute les demi-journées manquantes sans toucher aux
+          inscriptions existantes.
+        </p>
+        {state.error && <p role="alert" className="text-alerte">{state.error}</p>}
+      </form>
+    </section>
+  )
+}
+
+function SessionCard({
+  session,
+  eventId,
+  eventSlug,
+  members,
+}: {
+  session: RosterSession
+  eventId: string
+  eventSlug: string
+  members: { id: string; displayName: string }[]
+}) {
+  const [updateState, updateFormAction, updatePending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => {
+      const result = await updateSession(formData)
+      return result ?? {}
+    },
+    {},
+  )
+  const [addState, addFormAction, addPending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => {
+      const result = await addMemberToSession(formData)
+      return result ?? {}
+    },
+    {},
+  )
+  const [deleteState, deleteFormAction, deletePending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => {
+      const result = await deleteSession(formData)
+      return result ?? {}
+    },
+    {},
+  )
+
+  return (
+    <li className="rounded-sm bg-parchemin-2 p-4">
+      <p className="font-semibold text-foret">
+        {formatSessionDate(session.sessionDate)} — {SLOT_LABELS[session.slot]}
+      </p>
+
+      <form action={updateFormAction} className="mt-3 flex flex-wrap items-end gap-3">
+        <input type="hidden" name="sessionId" value={session.id} />
+        <input type="hidden" name="eventId" value={eventId} />
+        <input type="hidden" name="slug" value={eventSlug} />
+        <label className="block">
+          <span className="label-caps block text-foret">Personnes</span>
+          <input
+            type="number"
+            name="target"
+            min={0}
+            defaultValue={session.target}
+            className="mt-1 w-20 rounded-sm border p-2"
+          />
+        </label>
+        <label className="block flex-1">
+          <span className="label-caps block text-foret">Note</span>
+          <input
+            type="text"
+            name="note"
+            defaultValue={session.note}
+            className="mt-1 w-full rounded-sm border p-2"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={updatePending}
+          className="label-caps rounded-sm border border-foret px-4 py-2 text-foret disabled:opacity-60"
+        >
+          {updatePending ? 'Enregistrement…' : 'Enregistrer'}
+        </button>
+      </form>
+      {updateState.error && <p role="alert" className="mt-1 text-alerte">{updateState.error}</p>}
+
+      <p className="mt-3 label-caps text-foret">
+        Inscrits — {session.memberIds.length}/{session.target}
+      </p>
+      <ul className="mt-1 flex flex-wrap gap-3">
+        {session.memberIds.map((memberId, index) => (
+          <li key={memberId}>
+            <RemoveMemberForm
+              sessionId={session.id}
+              memberId={memberId}
+              memberName={session.memberNames[index]}
+              eventId={eventId}
+              eventSlug={eventSlug}
+            />
+          </li>
+        ))}
+      </ul>
+
+      <form action={addFormAction} className="mt-3 flex flex-wrap items-end gap-3">
+        <input type="hidden" name="sessionId" value={session.id} />
+        <input type="hidden" name="eventId" value={eventId} />
+        <input type="hidden" name="slug" value={eventSlug} />
+        <label className="block">
+          <span className="label-caps block text-foret">Ajouter un membre</span>
+          <select name="memberId" className="mt-1 rounded-sm border p-2" defaultValue="">
+            <option value="" disabled>
+              Choisir…
+            </option>
+            {members.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="submit"
+          disabled={addPending}
+          className="label-caps rounded-sm border border-foret px-4 py-2 text-foret disabled:opacity-60"
+        >
+          {addPending ? 'Ajout…' : 'Ajouter'}
+        </button>
+      </form>
+      {addState.error && <p role="alert" className="mt-1 text-alerte">{addState.error}</p>}
+
+      <form action={deleteFormAction} className="mt-3">
+        <input type="hidden" name="sessionId" value={session.id} />
+        <input type="hidden" name="eventId" value={eventId} />
+        <input type="hidden" name="slug" value={eventSlug} />
+        <button
+          type="submit"
+          disabled={deletePending}
+          className="label-caps text-sauge underline disabled:opacity-60"
+          onClick={(e) => {
+            if (
+              !confirm(
+                `Supprimer la demi-journée du ${formatSessionDate(session.sessionDate)} (${SLOT_LABELS[session.slot]}) et ses inscriptions ?`,
+              )
+            ) {
+              e.preventDefault()
+            }
+          }}
+        >
+          {deletePending ? 'Suppression…' : 'Supprimer cette demi-journée et ses inscriptions'}
+        </button>
+      </form>
+      {deleteState.error && <p role="alert" className="mt-1 text-alerte">{deleteState.error}</p>}
+    </li>
+  )
+}
+
+export function RosterEditor({
+  eventId,
+  eventSlug,
+  eventTitle,
+  sessions,
+  unavailable,
+  members,
+}: {
+  eventId: string
+  eventSlug: string
+  eventTitle: string
+  sessions: RosterSession[]
+  unavailable: boolean
+  members: { id: string; displayName: string }[]
+}) {
+  return (
+    <>
+      <h1 className="mb-2 text-3xl">Permanences</h1>
+      <p className="mb-8 text-secondaire">{eventTitle}</p>
+
+      {unavailable && (
+        <p className="mb-8 rounded-sm bg-parchemin-2 p-4 font-semibold text-foret">
+          Les demi-journées existantes n&apos;ont pas pu être chargées. La liste ci-dessous est
+          peut-être incomplète — attendez que la base de données soit de nouveau disponible
+          avant de lancer une génération, pour pouvoir voir ce qui existe déjà.
+        </p>
+      )}
+
+      <GenerateRosterForm eventId={eventId} eventSlug={eventSlug} />
+
+      <h2 className="mb-4 text-xl">
+        {unavailable
+          ? 'Demi-journées'
+          : `${sessions.length} demi-journée${sessions.length > 1 ? 's' : ''}`}
+      </h2>
+
+      {sessions.length === 0 && !unavailable && (
+        <p className="text-secondaire">Aucune demi-journée pour le moment.</p>
+      )}
+
+      <ul className="space-y-4">
+        {sessions.map((session) => (
+          <SessionCard
+            key={session.id}
+            session={session}
+            eventId={eventId}
+            eventSlug={eventSlug}
+            members={members}
+          />
+        ))}
+      </ul>
+    </>
+  )
+}

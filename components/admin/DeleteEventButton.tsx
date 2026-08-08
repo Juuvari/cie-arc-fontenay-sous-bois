@@ -32,8 +32,19 @@ export function DeleteEventButton({ id, title }: { id: string; title: string }) 
         // Cycle 1 shipped a one-click destructive "Refuser" on the member
         // screen and it was a review finding. Naming the target is the
         // difference between a confirmation and a speed bump.
+        //
+        // event_sessions references events with `on delete cascade`
+        // (0010_session_rosters.sql), and session_signups cascades from
+        // there — so deleting an event also destroys every permanence and
+        // every member's signup beneath it. The confirm must say so, the
+        // same rule RosterEditor.tsx already follows for a single session.
         onClick={(e) => {
-          if (!confirm(`Supprimer définitivement « ${title} » ?`)) e.preventDefault()
+          if (
+            !confirm(
+              `Supprimer définitivement « ${title} » ? Cela supprime aussi ses permanences et les inscriptions des membres.`,
+            )
+          )
+            e.preventDefault()
         }}
       >
         {pending ? 'Suppression…' : 'Supprimer'}

@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import Link from 'next/link'
 import { createServerClient } from '@/lib/supabase/server'
 import { EventEditor } from '@/components/admin/EventEditor'
 import { DeleteEventButton } from '@/components/admin/DeleteEventButton'
@@ -55,7 +56,13 @@ export default async function EditEventPage({
 
   return (
     <>
-      <h1 className="mb-8 text-3xl">Modifier l&apos;événement</h1>
+      <h1 className="mb-2 text-3xl">Modifier l&apos;événement</h1>
+      <Link
+        href={`/admin/agenda/${id}/permanences`}
+        className="mb-8 inline-block label-caps text-foret underline"
+      >
+        Gérer les permanences
+      </Link>
       <EventEditor
         categories={categories ?? []}
         initial={{
