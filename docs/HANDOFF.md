@@ -125,12 +125,15 @@ Then verify by hand: a real password reset arriving in an inbox, and a real
 signup producing an admin notification. Nothing in the test suite can see
 either.
 
-1. **Create the Supabase project — done.** Region `eu-west-3` (Paris) keeps
-   member data in the EU. The project exists, is linked, and the schema is
-   pushed through `0009` (see "Where production stands" above). Nothing is
-   outstanding here. Future cycles that add a migration will need
-   `npx supabase db push` again — a git push and a schema push are separate
-   actions and neither implies the other.
+1. **Create the Supabase project — done. One migration is outstanding.**
+   Region `eu-west-3` (Paris) keeps member data in the EU. The project
+   exists, is linked, and the schema is pushed through `0009`. **Migration
+   `0010` (permanences, cycle 5) has not been pushed** — run
+   `npx supabase db push` before or with the deploy of that code, for the
+   reason given under "Where production stands" above. A git push and a
+   schema push are separate actions and neither implies the other, and
+   Vercel does the first one for you automatically while the second waits
+   on a human.
 
 2. **Set up Google sign-in — done, verified by hand.** The button is in the
    code (on `/connexion` and `/inscription`); the flow below is what makes it
