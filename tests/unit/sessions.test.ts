@@ -68,6 +68,26 @@ describe('generateSessions', () => {
       { sessionDate: '2026-05-16', slot: 'apres_midi' },
     ])
   })
+
+  it('rejects a day that overflows its month instead of rolling into the next one', () => {
+    // Date.parse('2026-02-30T00:00:00Z') resolves to 2 March: JavaScript's
+    // ISO parser checks the month range but not the day against that
+    // month's real length. Without the round-trip check this would
+    // silently generate a session on 2 March for a request that named 30
+    // February — a wrong calendar entry for a real club. The whole range
+    // is unparseable here, same as any other malformed 'to', so the honest
+    // answer is nothing rather than a session on a date nobody asked for.
+    expect(generateSessions('2026-02-28', '2026-02-30', [0, 1, 2, 3, 4, 5, 6], ['matin'])).toEqual(
+      [],
+    )
+  })
+
+  it('rejects a day that overflows a 30-day month', () => {
+    // '2026-04-31' resolves to 1 May for the same reason.
+    expect(generateSessions('2026-04-31', '2026-04-31', [0, 1, 2, 3, 4, 5, 6], ['matin'])).toEqual(
+      [],
+    )
+  })
 })
 
 describe('parseSlots', () => {

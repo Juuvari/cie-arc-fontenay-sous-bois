@@ -26,16 +26,27 @@ const SLOT_ORDER: Slot[] = ['matin', 'apres_midi']
 const DAY_MS = 86_400_000
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
-/** 'YYYY-MM-DD' → epoch ms at UTC midnight, or null if unparseable. */
-function utcMidnight(iso: string): number | null {
-  if (!ISO_DATE.test(iso)) return null
-  const ms = Date.parse(`${iso}T00:00:00Z`)
-  return Number.isNaN(ms) ? null : ms
-}
-
 /** epoch ms → 'YYYY-MM-DD', read back in UTC. */
 function isoDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
+}
+
+/**
+ * 'YYYY-MM-DD' → epoch ms at UTC midnight, or null if unparseable.
+ *
+ * Date.parse's ISO parser checks the month is 01-12 but not the day
+ * against that month's real length: '2026-02-30' silently becomes 2 March.
+ * A caller passing that through generateSessions would get a session on a
+ * different date than requested — a wrong calendar entry for a real club,
+ * created silently. The round trip below catches it: if reformatting the
+ * parsed instant doesn't reproduce the input, the input named a date that
+ * does not exist.
+ */
+function utcMidnight(iso: string): number | null {
+  if (!ISO_DATE.test(iso)) return null
+  const ms = Date.parse(`${iso}T00:00:00Z`)
+  if (Number.isNaN(ms)) return null
+  return isoDate(ms) === iso ? ms : null
 }
 
 /**

@@ -1,0 +1,160 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { createServerClient } from '@/lib/supabase/server'
+import { generateSessions, parseSlots, parseWeekdays } from '@/lib/sessions'
+
+/**
+ * No is_publisher() check anywhere in this file. The write policies on
+ * event_sessions and session_signups are the gate; re-checking here would
+ * create a second definition free to drift from the first. A non-publisher's
+ * write simply affects no rows. Same reasoning as app/admin/agenda/actions.ts.
+ */
+function revalidateRoster(eventId: string, slug: string) {
+  revalidatePath(`/admin/agenda/${eventId}/permanences`)
+  if (slug) revalidatePath(`/agenda/${slug}`)
+}
+
+export async function generateRoster(formData: FormData) {
+  const supabase = await createServerClient()
+
+  const eventId = String(formData.get('eventId') ?? '')
+  const slug = String(formData.get('slug') ?? '')
+  const from = String(formData.get('from') ?? '')
+  const to = String(formData.get('to') ?? '')
+  const target = Number(formData.get('target') ?? 1)
+  const weekdays = parseWeekdays(formData.getAll('weekdays'))
+  const slots = parseSlots(formData.getAll('slots'))
+
+  if (!eventId) return { error: 'Événement inconnu.' }
+  if (!from || !to) return { error: 'Les deux dates sont obligatoires.' }
+  if (!Number.isInteger(target) || target < 0) {
+    return { error: 'Le nombre de personnes doit être un entier positif.' }
+  }
+  if (weekdays.length === 0) return { error: 'Choisissez au moins un jour de la semaine.' }
+  if (slots.length === 0) return { error: 'Choisissez au moins une demi-journée.' }
+
+  const generated = generateSessions(from, to, weekdays, slots)
+  if (generated.length === 0) {
+    return { error: 'Aucune demi-journée dans cette période. Vérifiez les dates.' }
+  }
+
+  // on conflict do nothing, never read-then-write: re-running the generator
+  // after the club adds a week must add what is missing and leave the rest —
+  // including its signups — untouched. The unique constraint does that work.
+  const { error } = await supabase.from('event_sessions').upsert(
+    generated.map((session) => ({
+      event_id: eventId,
+      session_date: session.sessionDate,
+      slot: session.slot,
+      target,
+    })),
+    { onConflict: 'event_id,session_date,slot', ignoreDuplicates: true },
+  )
+
+  if (error) {
+    console.error('generateRoster failed:', error)
+    return { error: 'Génération impossible.' }
+  }
+
+  revalidateRoster(eventId, slug)
+  return { error: null }
+}
+
+export async function updateSession(formData: FormData) {
+  const supabase = await createServerClient()
+
+  const sessionId = String(formData.get('sessionId') ?? '')
+  const eventId = String(formData.get('eventId') ?? '')
+  const slug = String(formData.get('slug') ?? '')
+  const target = Number(formData.get('target') ?? 1)
+  const note = String(formData.get('note') ?? '').trim()
+
+  if (!sessionId) return { error: 'Permanence inconnue.' }
+  if (!Number.isInteger(target) || target < 0) {
+    return { error: 'Le nombre de personnes doit être un entier positif.' }
+  }
+
+  const { error } = await supabase
+    .from('event_sessions')
+    .update({ target, note })
+    .eq('id', sessionId)
+
+  if (error) {
+    console.error('updateSession failed:', error)
+    return { error: 'Modification impossible.' }
+  }
+
+  revalidateRoster(eventId, slug)
+  return { error: null }
+}
+
+export async function deleteSession(formData: FormData) {
+  const supabase = await createServerClient()
+
+  const sessionId = String(formData.get('sessionId') ?? '')
+  const eventId = String(formData.get('eventId') ?? '')
+  const slug = String(formData.get('slug') ?? '')
+  if (!sessionId) return { error: 'Permanence inconnue.' }
+
+  // Signups go with it, via the FK's on delete cascade. The button says so.
+  const { error } = await supabase.from('event_sessions').delete().eq('id', sessionId)
+
+  if (error) {
+    console.error('deleteSession failed:', error)
+    return { error: 'Suppression impossible.' }
+  }
+
+  revalidateRoster(eventId, slug)
+  return { error: null }
+}
+
+/** The board adding someone who phoned the president instead of using the site. */
+export async function addMemberToSession(formData: FormData) {
+  const supabase = await createServerClient()
+
+  const sessionId = String(formData.get('sessionId') ?? '')
+  const profileId = String(formData.get('profileId') ?? '')
+  const eventId = String(formData.get('eventId') ?? '')
+  const slug = String(formData.get('slug') ?? '')
+
+  if (!sessionId) return { error: 'Permanence inconnue.' }
+  if (!profileId) return { error: 'Choisissez un membre.' }
+
+  const { error } = await supabase
+    .from('session_signups')
+    .insert({ session_id: sessionId, profile_id: profileId })
+
+  if (error && error.code !== '23505') {
+    console.error('addMemberToSession failed:', error)
+    return { error: 'Inscription impossible.' }
+  }
+
+  revalidateRoster(eventId, slug)
+  return { error: null }
+}
+
+export async function removeMemberFromSession(formData: FormData) {
+  const supabase = await createServerClient()
+
+  const sessionId = String(formData.get('sessionId') ?? '')
+  const profileId = String(formData.get('profileId') ?? '')
+  const eventId = String(formData.get('eventId') ?? '')
+  const slug = String(formData.get('slug') ?? '')
+
+  if (!sessionId || !profileId) return { error: 'Permanence inconnue.' }
+
+  const { error } = await supabase
+    .from('session_signups')
+    .delete()
+    .eq('session_id', sessionId)
+    .eq('profile_id', profileId)
+
+  if (error) {
+    console.error('removeMemberFromSession failed:', error)
+    return { error: 'Retrait impossible.' }
+  }
+
+  revalidateRoster(eventId, slug)
+  return { error: null }
+}
