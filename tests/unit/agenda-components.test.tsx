@@ -9,6 +9,7 @@ const concours: AgendaEntry = {
   id: 'e1',
   slug: 'concours-en-salle-2026',
   title: 'Concours en salle',
+  excerpt: 'Tir à 18 mètres, ouvert aux archers licenciés.',
   categorySlug: 'concours',
   categoryLabel: 'Concours',
   place: 'Gymnase Joliot-Curie',
@@ -22,6 +23,7 @@ const training: AgendaEntry = {
   id: 'series-1-2026-09-15',
   slug: null,
   title: 'Entraînement adultes',
+  excerpt: '',
   categorySlug: 'entrainement',
   categoryLabel: 'Entraînement',
   place: 'Gymnase Joliot-Curie',
@@ -39,6 +41,7 @@ const spanning: AgendaEntry = {
   id: 'e3',
   slug: 'prix-general-2027',
   title: 'Prix général',
+  excerpt: 'Compétition générale sur plusieurs jours.',
   startsAt: new Date('2027-05-15T08:00:00Z'),
   endsAt: new Date('2027-06-15T18:00:00Z'),
 }

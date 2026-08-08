@@ -10,6 +10,8 @@ export type AgendaEntry = {
   /** null for an occurrence — a single training session is not linkable. */
   slug: string | null
   title: string
+  /** '' for an occurrence: a generated session has no description. */
+  excerpt: string
   categorySlug: string
   categoryLabel: string
   place: string
@@ -99,6 +101,7 @@ export async function listAgenda(
     id: row.id,
     slug: row.slug,
     title: row.title,
+    excerpt: row.excerpt,
     categorySlug: row.category_slug,
     categoryLabel: labelOf(row),
     place: row.place,
@@ -130,6 +133,7 @@ export async function listAgenda(
         id: `${occurrence.seriesId}-${occurrence.startsAt.toISOString()}`,
         slug: null,
         title: occurrence.title,
+        excerpt: '',
         categorySlug: occurrence.categorySlug,
         categoryLabel: occurrence.categoryLabel,
         place: occurrence.place,
@@ -226,6 +230,7 @@ export async function listUpcomingPublicEvents(
       id: row.id,
       slug: row.slug,
       title: row.title,
+      excerpt: row.excerpt,
       categorySlug: row.category_slug,
       categoryLabel: labelOf(row),
       place: row.place,

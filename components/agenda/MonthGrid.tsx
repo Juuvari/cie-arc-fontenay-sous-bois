@@ -1,16 +1,10 @@
 import Link from 'next/link'
 import type { AgendaEntry } from '@/lib/events'
-import { buildMonthGrid } from '@/lib/month-grid'
+import { buildMonthGrid, placementKey } from '@/lib/month-grid'
 import { monthBounds, monthLabel } from '@/lib/agenda-params'
-import { formatParisWhenCompact, parisParts } from '@/lib/paris-time'
+import { formatParisWhenCompact } from '@/lib/paris-time'
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
-
-/** 'YYYY-MM-DD' of an instant in Paris — the key buildMonthGrid produces. */
-function parisDayKey(instant: Date): string {
-  const { year, month, day } = parisParts(instant)
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-}
 
 /** The cell's own day number already establishes the date, so this renders
  * only the compact time/span line — nothing at all for a same-day all-day
@@ -32,17 +26,11 @@ export function MonthGrid({
 }) {
   // An event's start can be in an earlier month than the one being
   // displayed — the prix général, seeded 15 May to 15 June, must still show
-  // up in June. Place it on the first day of its span that falls within
-  // this month: its own start day, or (when that start is before this
-  // month) the month's first day. Never every cell it spans — a month-long
-  // event would fill thirty cells. An occurrence's startsAt is always
-  // already inside [from, to) (expandSeries's own bounds), so this formula
-  // leaves its placement exactly as it was.
+  // up in June. placementKey owns that rule; see lib/month-grid.ts.
   const { from } = monthBounds(year, month)
   const byDay = new Map<string, AgendaEntry[]>()
   for (const entry of entries) {
-    const placementInstant = entry.startsAt < from ? from : entry.startsAt
-    const key = parisDayKey(placementInstant)
+    const key = placementKey(entry.startsAt, from)
     byDay.set(key, [...(byDay.get(key) ?? []), entry])
   }
 
