@@ -18,6 +18,7 @@ const SUSPENDED_EMAIL = `agenda-suspendu-${STAMP}@example.test`
 
 const PUBLIC_SLUG = `agenda-public-${STAMP}`
 const PUBLIC_TITLE = `Concours ouvert ${STAMP}`
+const PUBLIC_EXCERPT = `Programme de la journée ${STAMP}`
 const MEMBERS_SLUG = `agenda-membres-${STAMP}`
 const MEMBERS_TITLE = `Réunion confidentielle ${STAMP}`
 const MEMBERS_PLACE = `Salle du bureau ${STAMP}`
@@ -87,7 +88,7 @@ test.beforeAll(async () => {
       category_slug: 'concours',
       visibility: 'public',
       place: 'Stade Le Tiec',
-      excerpt: '',
+      excerpt: PUBLIC_EXCERPT,
       starts_at: FIXED_MONTH_INSTANT,
     },
     {
@@ -169,6 +170,28 @@ async function assertPublicAgendaHasNoLeak(page: Page) {
   for (const path of [`/agenda?mois=${FIXED_MONTH}`, `/agenda?vue=grille&mois=${FIXED_MONTH}`]) {
     const body = await (await page.request.get(path)).text()
     for (const forbidden of FORBIDDEN) {
+      expect(body, `${path} must not contain "${forbidden}"`).not.toContain(forbidden)
+    }
+  }
+
+  // The band: a caller naming a slug they may not see must get a normal
+  // calendar with nothing opened. RLS already excludes the row from
+  // listAgenda, so the lookup finds nothing — this proves it.
+  //
+  // Checked against *_SECRETS, not FORBIDDEN: Next's own RSC flight payload
+  // echoes the requested search params (including `ouvert`) back into the
+  // response body for router state, regardless of what the page renders — a
+  // slug in the URL you yourself requested is not a leak. Confirmed live:
+  // checking the slug here fails on that echo alone, not on any rendered
+  // title, place or excerpt. Same reasoning as the comment above
+  // MEMBERS_SECRETS for detail-page URLs.
+  const bandPaths = [
+    { path: `/agenda?vue=grille&mois=${FIXED_MONTH}&ouvert=${MEMBERS_SLUG}`, secrets: MEMBERS_SECRETS },
+    { path: `/agenda?vue=grille&mois=${FIXED_MONTH}&ouvert=${DRAFT_SLUG}`, secrets: DRAFT_SECRETS },
+  ]
+  for (const { path, secrets } of bandPaths) {
+    const body = await (await page.request.get(path)).text()
+    for (const forbidden of secrets) {
       expect(body, `${path} must not contain "${forbidden}"`).not.toContain(forbidden)
     }
   }
@@ -322,7 +345,7 @@ test('the grid view also shows the multi-week event on every month it spans', as
   page,
 }) => {
   // Coverage debt fixed alongside the list-view test above: the grid used to
-  // bucket every entry by parisDayKey(entry.startsAt) alone, so this exact
+  // bucket every entry by placementKey(entry.startsAt) alone, so this exact
   // fixture (15 May -> 15 June 2027) was fetched for June but silently
   // dropped by the grid while still showing in June's list — the two views
   // disagreed about what exists. Table cell text, not just page text: proves
@@ -853,4 +876,58 @@ test('saving an event with an unrecognised visibility is rejected, not coerced t
     await admin.from('events').delete().eq('title', title)
     await deletePublisher(publisherId)
   }
+})
+
+test('clicking an event in the grid opens its band in place', async ({ page }) => {
+  await page.goto(`/agenda?vue=grille&mois=${FIXED_MONTH}`)
+
+  await page.getByRole('link', { name: PUBLIC_TITLE }).click()
+
+  // Still on the calendar — the month caption proves the grid did not go away.
+  await expect(page.getByText(FIXED_MONTH_LABEL, { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: PUBLIC_TITLE })).toBeVisible()
+  await expect(page.getByText(PUBLIC_EXCERPT)).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`ouvert=${PUBLIC_SLUG}`))
+})
+
+test('clicking the same event again closes the band', async ({ page }) => {
+  await page.goto(`/agenda?vue=grille&mois=${FIXED_MONTH}&ouvert=${PUBLIC_SLUG}`)
+  await expect(page.getByText(PUBLIC_EXCERPT)).toBeVisible()
+
+  await page.getByRole('link', { name: 'Fermer' }).click()
+
+  await expect(page.getByText(PUBLIC_EXCERPT)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/ouvert=/)
+})
+
+test('the band links to the event’s own page', async ({ page }) => {
+  await page.goto(`/agenda?vue=grille&mois=${FIXED_MONTH}&ouvert=${PUBLIC_SLUG}`)
+  await page.getByRole('link', { name: 'Voir la page complète' }).click()
+  await expect(page).toHaveURL(new RegExp(`/agenda/${PUBLIC_SLUG}$`))
+  await expect(page.getByRole('heading', { name: PUBLIC_TITLE, level: 1 })).toBeVisible()
+})
+
+test('an ouvert naming a nonexistent event renders the calendar with no band', async ({ page }) => {
+  const response = await page.request.get(
+    `/agenda?vue=grille&mois=${FIXED_MONTH}&ouvert=un-evenement-inexistant`,
+  )
+  expect(response.status()).toBe(200)
+  const body = await response.text()
+  expect(body).toContain(FIXED_MONTH_LABEL)
+  expect(body).not.toContain('Fermer')
+})
+
+test('opening a band keeps the month it was opened from', async ({ page }) => {
+  await page.goto(`/agenda?vue=grille&mois=${FIXED_MONTH}`)
+  await page.getByRole('link', { name: PUBLIC_TITLE }).click()
+  await expect(page).toHaveURL(new RegExp(`mois=${FIXED_MONTH}`))
+  await expect(page.getByText(FIXED_MONTH_LABEL, { exact: false }).first()).toBeVisible()
+})
+
+test('the list view still links straight to the event page', async ({ page }) => {
+  await page.goto(`/agenda?vue=liste&mois=${FIXED_MONTH}`)
+  await expect(page.getByRole('link', { name: PUBLIC_TITLE })).toHaveAttribute(
+    'href',
+    `/agenda/${PUBLIC_SLUG}`,
+  )
 })

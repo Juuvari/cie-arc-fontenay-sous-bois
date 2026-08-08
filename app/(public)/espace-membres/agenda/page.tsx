@@ -1,5 +1,5 @@
 import { Agenda } from '@/components/agenda/Agenda'
-import { monthBounds, parseMonth, parseView } from '@/lib/agenda-params'
+import { monthBounds, parseMonth, parseOpen, parseView } from '@/lib/agenda-params'
 import { listAgenda } from '@/lib/events'
 
 export const metadata = { title: 'Agenda', robots: { index: false } }
@@ -7,12 +7,13 @@ export const metadata = { title: 'Agenda', robots: { index: false } }
 export default async function MembersAgendaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ vue?: string | string[]; mois?: string | string[] }>
+  searchParams: Promise<{ vue?: string | string[]; mois?: string | string[]; ouvert?: string | string[] }>
 }) {
   const params = await searchParams
   const view = parseView(params.vue)
   const { year, month } = parseMonth(params.mois, new Date())
   const { from, to } = monthBounds(year, month)
+  const open = parseOpen(params.ouvert)
 
   // The surrounding layout is NOT the data barrier — Next renders a page in
   // parallel with its layout, so its early return hides pixels, not data.
@@ -32,6 +33,7 @@ export default async function MembersAgendaPage({
           year={year}
           month={month}
           basePath="/espace-membres/agenda"
+          open={open}
         />
       )}
     </div>

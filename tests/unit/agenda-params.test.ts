@@ -4,6 +4,7 @@ import {
   monthLabel,
   monthParam,
   parseMonth,
+  parseOpen,
   parseView,
   shiftMonth,
 } from '@/lib/agenda-params'
@@ -71,4 +72,42 @@ describe('monthBounds', () => {
 
 describe('monthLabel', () => {
   it('names the month in French', () => expect(monthLabel(2026, 9)).toBe('septembre 2026'))
+})
+
+describe('parseOpen', () => {
+  it('accepts a slug', () => {
+    expect(parseOpen('prix-general-2027')).toBe('prix-general-2027')
+  })
+
+  it('accepts a slug with digits in every segment', () => {
+    expect(parseOpen('concours-3d-2027')).toBe('concours-3d-2027')
+  })
+
+  it('rejects a repeated parameter, which Next gives as an array', () => {
+    expect(parseOpen(['a', 'b'])).toBeNull()
+  })
+
+  it('rejects a missing parameter', () => {
+    expect(parseOpen(undefined)).toBeNull()
+  })
+
+  it('rejects an empty string', () => {
+    expect(parseOpen('')).toBeNull()
+  })
+
+  it('rejects uppercase, spaces, accents and punctuation', () => {
+    for (const raw of ['Prix-General', 'prix general', 'prix-général', 'prix_general', '../etc']) {
+      expect(parseOpen(raw), `"${raw}" must be rejected`).toBeNull()
+    }
+  })
+
+  it('rejects leading, trailing and doubled hyphens', () => {
+    for (const raw of ['-prix', 'prix-', 'prix--general']) {
+      expect(parseOpen(raw), `"${raw}" must be rejected`).toBeNull()
+    }
+  })
+
+  it('rejects an absurdly long value', () => {
+    expect(parseOpen('a'.repeat(300))).toBeNull()
+  })
 })

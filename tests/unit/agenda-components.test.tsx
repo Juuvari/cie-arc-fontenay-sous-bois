@@ -65,6 +65,7 @@ const render = (props: Partial<Parameters<typeof Agenda>[0]> = {}) =>
       year={2026}
       month={9}
       basePath="/agenda"
+      open={null}
       {...props}
     />,
   )
@@ -176,5 +177,94 @@ describe('Agenda, toolbar', () => {
     const html = render({ basePath: '/espace-membres/agenda' })
     expect(html).toContain('/espace-membres/agenda?')
     expect(html).not.toContain('"/agenda?')
+  })
+})
+
+describe('the calendar band', () => {
+  const gridProps = { view: 'grille' as const, year: 2026, month: 9 }
+
+  it('renders no band when nothing is open', () => {
+    const html = render({ ...gridProps, entries: [concours], open: null })
+    expect(html).not.toContain('colSpan')
+    expect(html).not.toContain('colspan')
+    expect(html).not.toContain('Fermer')
+  })
+
+  it('renders the band with the event’s summary when its slug is open', () => {
+    const html = render({ ...gridProps, entries: [concours], open: concours.slug })
+    // React's server renderer emits the JSX prop's own casing (colSpan) for
+    // this attribute rather than lowercasing it to HTML's `colspan` — HTML
+    // parsing is case-insensitive, so this is what <td colSpan={7}> actually
+    // produces. Confirmed directly against react-dom/server (19.2.4).
+    expect(html).toContain('colSpan="7"')
+    expect(html).toContain(concours.excerpt)
+    expect(html).toContain('Fermer')
+    expect(html).toContain(`/agenda/${concours.slug}`)
+  })
+
+  it('renders no band for a slug that is not among this month’s entries', () => {
+    const html = render({ ...gridProps, entries: [concours], open: 'un-evenement-inexistant' })
+    expect(html).not.toContain('colspan="7"')
+    expect(html).not.toContain('Fermer')
+  })
+
+  it('never opens a band for an occurrence, which has no slug', () => {
+    const html = render({ ...gridProps, entries: [training], open: null })
+    expect(html).not.toContain('colspan="7"')
+    // An occurrence's title is not a link at all.
+    expect(html).not.toContain(`>${training.title}</a>`)
+  })
+
+  // The F1 case again, one level up: placementKey puts the prix général on
+  // 1 June when June is displayed, and the band must split at the week
+  // holding 1 June. A band derived from the event's true start date (15 May)
+  // would find no matching cell in June's grid and render nothing at all.
+  it('opens the band in the second month of a multi-month event', () => {
+    const html = render({
+      view: 'grille',
+      year: 2027,
+      month: 6,
+      entries: [spanning],
+      open: spanning.slug,
+    })
+    expect(html).toContain('colSpan="7"')
+    expect(html).toContain(spanning.title)
+  })
+
+  it('truncates entry titles so a long one cannot widen its column', () => {
+    const html = render({ ...gridProps, entries: [concours], open: null })
+    expect(html).toContain('truncate')
+  })
+
+  it('keeps the list view linking straight to the event page', () => {
+    const html = render({ view: 'liste', year: 2026, month: 9, entries: [concours], open: null })
+    expect(html).toContain(`/agenda/${concours.slug}`)
+    expect(html).not.toContain('ouvert=')
+  })
+
+  it('preserves mois and vue in the toggle link', () => {
+    const html = render({ ...gridProps, entries: [concours], open: null })
+    expect(html).toContain('vue=grille')
+    expect(html).toContain('mois=2026-09')
+    expect(html).toContain(`ouvert=${concours.slug}`)
+  })
+
+  it('drops ouvert from the month navigation links', () => {
+    const html = render({ ...gridProps, entries: [concours], open: concours.slug })
+    // The previous/next month links must not carry an event that is not in
+    // that month.
+    expect(html).toContain('mois=2026-08')
+    expect(html).not.toContain(`mois=2026-08&ouvert=`)
+    expect(html).not.toContain(`mois=2026-10&ouvert=`)
+  })
+
+  it('builds toggle links against the members’ agenda base path', () => {
+    const html = render({
+      ...gridProps,
+      entries: [concours],
+      open: null,
+      basePath: '/espace-membres/agenda',
+    })
+    expect(html).toContain('/espace-membres/agenda?vue=grille')
   })
 })

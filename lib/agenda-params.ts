@@ -67,3 +67,21 @@ const MONTH_LABEL = new Intl.DateTimeFormat('fr-FR', {
 export function monthLabel(year: number, month: number): string {
   return MONTH_LABEL.format(parisInstant(year, month, 15, 12, 0))
 }
+
+// Matches what lib/slug.ts produces: lowercase alphanumeric segments joined
+// by single hyphens.
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+/**
+ * The slug of the event whose band is open, or null.
+ *
+ * Shape validation only. The real gate is downstream: the band renders only
+ * for a slug found among the entries the database returned for this month,
+ * so a well-formed slug naming an event the caller may not see opens
+ * nothing. This just keeps junk out of the links the page builds.
+ */
+export function parseOpen(raw: RawParam): string | null {
+  if (typeof raw !== 'string') return null
+  if (raw.length === 0 || raw.length > 200) return null
+  return SLUG_PATTERN.test(raw) ? raw : null
+}
