@@ -202,6 +202,27 @@ describe('parseTarget', () => {
   it('parses an ordinary value', () => {
     expect(parseTarget('3')).toBe(3)
   })
+
+  it('defaults a whitespace-only field to 1, not 0', () => {
+    // Number(' ') is 0, same as Number(''): JavaScript's numeric coercion
+    // treats any whitespace-only string as empty. An <input type="number">
+    // cannot submit ' ', but a hand-crafted target=%20 request can, and
+    // without trimming first it would land on the exact silent target = 0
+    // this function exists to prevent.
+    expect(parseTarget(' ')).toBe(1)
+  })
+
+  it('defaults a tab-only field to 1, not 0', () => {
+    expect(parseTarget('\t')).toBe(1)
+  })
+
+  it('defaults a newline-only field to 1, not 0', () => {
+    expect(parseTarget('\n')).toBe(1)
+  })
+
+  it('trims surrounding whitespace off an otherwise ordinary value', () => {
+    expect(parseTarget(' 3 ')).toBe(3)
+  })
 })
 
 describe('formatSessionDate', () => {

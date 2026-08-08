@@ -156,10 +156,19 @@ export function parseWeekdays(raw: FormDataEntryValue[]): number[] {
  * field absent from the form entirely) defaults to 1; an emptied field is
  * read as the 0 it plainly is, and the caller's own `target < 0` /
  * non-integer guard is what rejects it.
+ *
+ * `.trim()` before the empty-string check for the same reason: `Number(' ')`,
+ * `Number('\t')` and `Number('\n')` are all `0` too — JavaScript's numeric
+ * coercion treats whitespace-only strings as empty. An `<input
+ * type="number">` cannot produce that, but a hand-crafted `target=%20`
+ * request can, and it would land on the identical silent target = 0 this
+ * function exists to prevent. The threat model here has to match the one
+ * that justified this fix living in the action's data path in the first
+ * place: untrusted input, not just untrusted markup.
  */
 export function parseTarget(raw: FormDataEntryValue | null): number {
   if (raw === null) return 1
-  const str = String(raw)
+  const str = String(raw).trim()
   return str === '' ? 1 : Number(str)
 }
 
