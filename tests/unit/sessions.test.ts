@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  countSessions,
   formatSessionDate,
   generateSessions,
   parseSlots,
@@ -98,6 +99,59 @@ describe('generateSessions', () => {
     // leap-day permanence and nothing here would catch it. 29 February 2028
     // is a Tuesday.
     expect(generateSessions('2028-02-29', '2028-02-29', [2], ['matin'])).toHaveLength(1)
+  })
+})
+
+describe('countSessions', () => {
+  it('agrees with generateSessions().length on an ordinary range', () => {
+    expect(countSessions('2026-05-30', '2026-06-01', [0, 6], ['matin'])).toBe(
+      generateSessions('2026-05-30', '2026-06-01', [0, 6], ['matin']).length,
+    )
+  })
+
+  it('agrees with generateSessions().length across a month boundary with both slots', () => {
+    expect(countSessions('2026-05-16', '2026-06-16', [1, 3, 5], ['matin', 'apres_midi'])).toBe(
+      generateSessions('2026-05-16', '2026-06-16', [1, 3, 5], ['matin', 'apres_midi']).length,
+    )
+  })
+
+  it('agrees with generateSessions().length across the spring DST change', () => {
+    expect(countSessions('2026-03-28', '2026-03-30', [0, 1, 6], ['matin'])).toBe(
+      generateSessions('2026-03-28', '2026-03-30', [0, 1, 6], ['matin']).length,
+    )
+  })
+
+  it('is 0 for an empty weekday selection', () => {
+    expect(countSessions('2026-05-16', '2026-05-20', [], ['matin'])).toBe(0)
+  })
+
+  it('is 0 for an empty slot selection', () => {
+    expect(countSessions('2026-05-16', '2026-05-20', [6], [])).toBe(0)
+  })
+
+  it('is 0 when the end date precedes the start', () => {
+    expect(countSessions('2026-05-20', '2026-05-16', [6], ['matin'])).toBe(0)
+  })
+
+  it('is 0 for an unparseable date (the day-overflow case)', () => {
+    expect(countSessions('2026-02-28', '2026-02-30', [0, 1, 2, 3, 4, 5, 6], ['matin'])).toBe(0)
+  })
+
+  it('rejects a huge span by computing the count arithmetically, without building it', () => {
+    // The finding this guards against: a hand-crafted from=1000-01-01,
+    // to=9999-12-31, every weekday, both slots — generateSessions() would
+    // build on the order of 6.5 million objects for this. countSessions()
+    // must reach the same figure's ballpark without ever allocating an
+    // array; if it silently fell back to generating and measuring, this
+    // test would make the suite pay exactly the cost the fix exists to
+    // avoid. Bounding by known figures instead of an exact number: roughly
+    // 9000 years × 365.25 days × 2 slots is on the order of 6.5 million.
+    const count = countSessions('1000-01-01', '9999-12-31', [0, 1, 2, 3, 4, 5, 6], [
+      'matin',
+      'apres_midi',
+    ])
+    expect(count).toBeGreaterThan(6_000_000)
+    expect(count).toBeLessThan(7_000_000)
   })
 })
 

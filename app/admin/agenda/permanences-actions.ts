@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createServerClient } from '@/lib/supabase/server'
-import { generateSessions, parseSlots, parseTarget, parseWeekdays } from '@/lib/sessions'
+import { countSessions, generateSessions, parseSlots, parseTarget, parseWeekdays } from '@/lib/sessions'
 
 /**
  * No is_publisher() check anywhere in this file. The write policies on
@@ -15,13 +15,20 @@ function revalidateRoster(eventId: string, slug: string) {
   if (slug) revalidatePath(`/agenda/${slug}`)
 }
 
-// Above this many generated (date, slot) pairs, generateRoster refuses
-// rather than building the array and issuing the insert. A season of daily
-// double half-days (365 days × 2 slots) is about 730; this is roughly ten
-// years of that, which is already absurd for one event, and it is small
-// enough that a typo'd year ('2226' for '2026', or a hand-crafted request
-// spanning centuries) is rejected before ~146k+ objects are built in
-// memory and sent as a single insert.
+// Above this many (date, slot) pairs, generateRoster refuses rather than
+// generating and inserting them. A season of daily double half-days (365
+// days × 2 slots) is about 730; this is roughly ten years of that, which is
+// already absurd for one event, and it is small enough that a typo'd year
+// ('2226' for '2026', or a hand-crafted request spanning centuries) is
+// rejected outright.
+//
+// The check runs against countSessions() — computed arithmetically, no
+// array — BEFORE calling generateSessions(), not after. A hand-crafted
+// from=1000-01-01&to=9999-12-31 with every weekday and both slots would
+// have generateSessions() build on the order of 6.5 million objects; by the
+// time a post-hoc `generated.length > MAX` check ran, the damage (seconds
+// of blocked event loop, a gigabyte-scale allocation) would already be
+// done for a request that was always going to be refused.
 const MAX_GENERATED_SESSIONS = 5000
 
 export async function generateRoster(formData: FormData) {
@@ -43,10 +50,22 @@ export async function generateRoster(formData: FormData) {
   if (weekdays.length === 0) return { error: 'Choisissez au moins un jour de la semaine.' }
   if (slots.length === 0) return { error: 'Choisissez au moins une demi-journée.' }
 
-  const generated = generateSessions(from, to, weekdays, slots)
-  if (generated.length === 0) {
+  const count = countSessions(from, to, weekdays, slots)
+  if (count === 0) {
     return { error: 'Aucune demi-journée dans cette période. Vérifiez les dates.' }
   }
+  if (count > MAX_GENERATED_SESSIONS) {
+    return {
+      error: `Trop de demi-journées entre le ${from} et le ${to} (${count}). Vérifiez les dates.`,
+    }
+  }
+
+  const generated = generateSessions(from, to, weekdays, slots)
+  // Belt and braces: countSessions() and generateSessions() compute the
+  // same thing two different ways (arithmetic vs. a per-day loop), so if
+  // they ever disagreed this is what would catch it — the insert below
+  // must never run on a payload this large just because the cheap check
+  // above missed it.
   if (generated.length > MAX_GENERATED_SESSIONS) {
     return {
       error: `Trop de demi-journées entre le ${from} et le ${to} (${generated.length}). Vérifiez les dates.`,

@@ -50,6 +50,49 @@ function utcMidnight(iso: string): number | null {
 }
 
 /**
+ * How many (date, slot) pairs generateSessions(from, to, weekdays, slots)
+ * would produce, computed arithmetically over the range — no per-day loop,
+ * no array. This exists so a caller can reject an oversized request (a
+ * typo'd year, or a hand-crafted `from=1000-01-01&to=9999-12-31`) before
+ * generateSessions builds the array: for that span, at every weekday and
+ * both slots, generateSessions would allocate on the order of 6.5 million
+ * objects — seconds of blocked event loop and a gigabyte-scale allocation
+ * for a request that was always going to be refused. Computing the count
+ * first costs nothing, however wide the range.
+ *
+ * Mirrors generateSessions' own rules: an empty selection, an unparseable
+ * date, or an end before the start all count as 0.
+ */
+export function countSessions(
+  from: string,
+  to: string,
+  weekdays: number[],
+  slots: Slot[],
+): number {
+  const start = utcMidnight(from)
+  const end = utcMidnight(to)
+  if (start === null || end === null || end < start) return 0
+
+  const wanted = new Set(weekdays)
+  const slotCount = SLOT_ORDER.filter((slot) => slots.includes(slot)).length
+  if (wanted.size === 0 || slotCount === 0) return 0
+
+  const totalDays = Math.floor((end - start) / DAY_MS) + 1
+  const startWeekday = new Date(start).getUTCDay()
+
+  let dayCount = 0
+  for (const weekday of wanted) {
+    // Days from `start` to the first occurrence of this weekday, then one
+    // more for every full week that fits in what's left.
+    const offset = (weekday - startWeekday + 7) % 7
+    if (offset >= totalDays) continue
+    dayCount += Math.floor((totalDays - offset - 1) / 7) + 1
+  }
+
+  return dayCount * slotCount
+}
+
+/**
  * Every (date, slot) pair in the inclusive range that falls on one of the
  * chosen weekdays (0 = Sunday … 6 = Saturday).
  *
@@ -57,6 +100,10 @@ function utcMidnight(iso: string): number | null {
  * yield an empty array rather than a throw. The admin form is where an
  * impossible range becomes a message to a human; here it is simply a range
  * containing nothing.
+ *
+ * Callers taking untrusted from/to — a form, a hand-crafted request — must
+ * check countSessions() against a bound first: this function has no cap of
+ * its own and will build the full array for however wide a range it's given.
  */
 export function generateSessions(
   from: string,
