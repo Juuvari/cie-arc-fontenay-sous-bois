@@ -100,6 +100,22 @@ export function parseWeekdays(raw: FormDataEntryValue[]): number[] {
   return out
 }
 
+/**
+ * A cleared `<input type="number">` submits `''`, not `null` — so a naive
+ * `Number(formData.get('target') ?? 1)` never falls back to 1, because `??`
+ * only fires on `null`/`undefined`. `Number('')` is `0`, a valid integer
+ * >= 0, so it would silently pass validation and write target = 0 for the
+ * generator or an edited half-day. Only the genuinely-missing case (the
+ * field absent from the form entirely) defaults to 1; an emptied field is
+ * read as the 0 it plainly is, and the caller's own `target < 0` /
+ * non-integer guard is what rejects it.
+ */
+export function parseTarget(raw: FormDataEntryValue | null): number {
+  if (raw === null) return 1
+  const str = String(raw)
+  return str === '' ? 1 : Number(str)
+}
+
 const DATE_FORMAT = new Intl.DateTimeFormat('fr-FR', {
   weekday: 'long',
   day: 'numeric',

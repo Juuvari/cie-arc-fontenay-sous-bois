@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createServerClient } from '@/lib/supabase/server'
-import { generateSessions, parseSlots, parseWeekdays } from '@/lib/sessions'
+import { generateSessions, parseSlots, parseTarget, parseWeekdays } from '@/lib/sessions'
 
 /**
  * No is_publisher() check anywhere in this file. The write policies on
@@ -15,6 +15,15 @@ function revalidateRoster(eventId: string, slug: string) {
   if (slug) revalidatePath(`/agenda/${slug}`)
 }
 
+// Above this many generated (date, slot) pairs, generateRoster refuses
+// rather than building the array and issuing the insert. A season of daily
+// double half-days (365 days × 2 slots) is about 730; this is roughly ten
+// years of that, which is already absurd for one event, and it is small
+// enough that a typo'd year ('2226' for '2026', or a hand-crafted request
+// spanning centuries) is rejected before ~146k+ objects are built in
+// memory and sent as a single insert.
+const MAX_GENERATED_SESSIONS = 5000
+
 export async function generateRoster(formData: FormData) {
   const supabase = await createServerClient()
 
@@ -22,7 +31,7 @@ export async function generateRoster(formData: FormData) {
   const slug = String(formData.get('slug') ?? '')
   const from = String(formData.get('from') ?? '')
   const to = String(formData.get('to') ?? '')
-  const target = Number(formData.get('target') ?? 1)
+  const target = parseTarget(formData.get('target'))
   const weekdays = parseWeekdays(formData.getAll('weekdays'))
   const slots = parseSlots(formData.getAll('slots'))
 
@@ -37,6 +46,11 @@ export async function generateRoster(formData: FormData) {
   const generated = generateSessions(from, to, weekdays, slots)
   if (generated.length === 0) {
     return { error: 'Aucune demi-journée dans cette période. Vérifiez les dates.' }
+  }
+  if (generated.length > MAX_GENERATED_SESSIONS) {
+    return {
+      error: `Trop de demi-journées entre le ${from} et le ${to} (${generated.length}). Vérifiez les dates.`,
+    }
   }
 
   // on conflict do nothing, never read-then-write: re-running the generator
@@ -67,7 +81,7 @@ export async function updateSession(formData: FormData) {
   const sessionId = String(formData.get('sessionId') ?? '')
   const eventId = String(formData.get('eventId') ?? '')
   const slug = String(formData.get('slug') ?? '')
-  const target = Number(formData.get('target') ?? 1)
+  const target = parseTarget(formData.get('target'))
   const note = String(formData.get('note') ?? '').trim()
 
   if (!sessionId) return { error: 'Permanence inconnue.' }
@@ -114,16 +128,16 @@ export async function addMemberToSession(formData: FormData) {
   const supabase = await createServerClient()
 
   const sessionId = String(formData.get('sessionId') ?? '')
-  const profileId = String(formData.get('profileId') ?? '')
+  const memberId = String(formData.get('memberId') ?? '')
   const eventId = String(formData.get('eventId') ?? '')
   const slug = String(formData.get('slug') ?? '')
 
   if (!sessionId) return { error: 'Permanence inconnue.' }
-  if (!profileId) return { error: 'Choisissez un membre.' }
+  if (!memberId) return { error: 'Choisissez un membre.' }
 
   const { error } = await supabase
     .from('session_signups')
-    .insert({ session_id: sessionId, profile_id: profileId })
+    .insert({ session_id: sessionId, profile_id: memberId })
 
   if (error && error.code !== '23505') {
     console.error('addMemberToSession failed:', error)
@@ -138,17 +152,17 @@ export async function removeMemberFromSession(formData: FormData) {
   const supabase = await createServerClient()
 
   const sessionId = String(formData.get('sessionId') ?? '')
-  const profileId = String(formData.get('profileId') ?? '')
+  const memberId = String(formData.get('memberId') ?? '')
   const eventId = String(formData.get('eventId') ?? '')
   const slug = String(formData.get('slug') ?? '')
 
-  if (!sessionId || !profileId) return { error: 'Permanence inconnue.' }
+  if (!sessionId || !memberId) return { error: 'Permanence inconnue.' }
 
   const { error } = await supabase
     .from('session_signups')
     .delete()
     .eq('session_id', sessionId)
-    .eq('profile_id', profileId)
+    .eq('profile_id', memberId)
 
   if (error) {
     console.error('removeMemberFromSession failed:', error)

@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RosterEditor } from '@/components/admin/RosterEditor'
+import type { RosterSession } from '@/lib/rosters'
+
+const EVENT_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+const EVENT_SLUG = 'prix-general'
+const SIGNED_UP = '11111111-1111-1111-1111-111111111111'
+const AVAILABLE = '22222222-2222-2222-2222-222222222222'
+
+function session(overrides: Partial<RosterSession> = {}): RosterSession {
+  return {
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    sessionDate: '2026-05-16',
+    slot: 'matin',
+    target: 2,
+    note: '',
+    memberIds: [SIGNED_UP],
+    memberNames: ['Membre Inscrit'],
+    ...overrides,
+  }
+}
+
+function render(sessions: RosterSession[], unavailable = false) {
+  return renderToStaticMarkup(
+    <RosterEditor
+      eventId={EVENT_ID}
+      eventSlug={EVENT_SLUG}
+      eventTitle="Prix général"
+      sessions={sessions}
+      unavailable={unavailable}
+      members={[{ id: AVAILABLE, displayName: 'Membre Disponible' }]}
+    />,
+  )
+}
+
+describe('RosterEditor', () => {
+  it('names the hidden fields the generator action reads, by exact name', () => {
+    // permanences-actions.ts's generateRoster reads formData.get('eventId')
+    // and formData.get('slug') by name. Because each <form> here goes
+    // through useActionState (not a plain server-rendered form), a renamed
+    // or dropped hidden field fails silently at runtime — the action reads
+    // '' and either mis-targets its revalidation or errors without saying
+    // why.
+    const html = render([])
+    expect(html).toContain('name="eventId"')
+    expect(html).toContain('name="slug"')
+  })
+
+  it('names the hidden fields the per-session actions read, by exact name', () => {
+    // updateSession, addMemberToSession, deleteSession and
+    // removeMemberFromSession all read 'sessionId' by name.
+    // addMemberToSession's <select> and removeMemberFromSession's hidden
+    // input both read 'memberId' by name (renamed from 'profileId' — see
+    // task-4-report.md, Important 3). A mismatch here turns the write into
+    // a silent no-op: 'Permanence inconnue.' or 'Choisissez un membre.' on
+    // every click, with nothing to point at the real cause.
+    const html = render([session()])
+    expect(html).toContain('name="sessionId"')
+    expect(html).toContain('name="memberId"')
+  })
+
+  it('names every hidden field across all five forms, by exact count', () => {
+    // One session with one signed-up member exercises all five forms:
+    // generate, update, add-member, remove-member, delete. Each of the
+    // five carries eventId + slug; sessionId appears in the four
+    // per-session forms (all but generate); memberId appears in exactly
+    // two places (add-member's <select> and remove-member's hidden input).
+    // Asserting counts, not just presence, is what catches one form
+    // silently losing its field while the others keep theirs — a bare
+    // toContain would still pass in that case.
+    const html = render([session()])
+    const count = (needle: string) => html.split(needle).length - 1
+    expect(count('name="eventId"')).toBe(5)
+    expect(count('name="slug"')).toBe(5)
+    expect(count('name="sessionId"')).toBe(4)
+    expect(count('name="memberId"')).toBe(2)
+  })
+
+  it('carries the signed-up member only as a form value, never as visible id text', () => {
+    // The roster line shows the member's name, not their id — the id
+    // should only ever appear as the remove-form's hidden input value.
+    const html = render([session()])
+    expect(html).toContain('Membre Inscrit')
+    expect(html.split(SIGNED_UP).length - 1).toBe(1)
+  })
+
+  it('offers the available (not yet signed up) member in the add-member select', () => {
+    const html = render([session()])
+    expect(html).toContain('Membre Disponible')
+    expect(html).toContain(`value="${AVAILABLE}"`)
+  })
+
+  it('shows the outage banner and does not also claim a session count of zero', () => {
+    const html = render([], true)
+    expect(html).toContain('n&#x27;ont pas pu être chargées')
+    expect(html).not.toContain('0 demi-journée')
+    expect(html).not.toContain('Aucune demi-journée pour le moment.')
+  })
+
+  it('shows the real count when available', () => {
+    const html = render([session()])
+    expect(html).toContain('1 demi-journée')
+  })
+})

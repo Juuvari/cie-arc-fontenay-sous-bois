@@ -3,6 +3,7 @@ import {
   formatSessionDate,
   generateSessions,
   parseSlots,
+  parseTarget,
   parseWeekdays,
   SLOT_LABELS,
 } from '@/lib/sessions'
@@ -88,6 +89,16 @@ describe('generateSessions', () => {
       [],
     )
   })
+
+  it('still accepts a real leap day', () => {
+    // The two tests above only prove overflowing days are rejected. Without
+    // this, a future refactor of the round-trip check in utcMidnight could
+    // break parsing for every 29 February and the whole suite would stay
+    // green — generateSessions would return [] for the club's 2028
+    // leap-day permanence and nothing here would catch it. 29 February 2028
+    // is a Tuesday.
+    expect(generateSessions('2028-02-29', '2028-02-29', [2], ['matin'])).toHaveLength(1)
+  })
 })
 
 describe('parseSlots', () => {
@@ -111,6 +122,31 @@ describe('parseWeekdays', () => {
 
   it('drops duplicates', () => {
     expect(parseWeekdays(['6', '6'])).toEqual([6])
+  })
+})
+
+describe('parseTarget', () => {
+  it('defaults to 1 when the field is entirely absent from the form', () => {
+    expect(parseTarget(null)).toBe(1)
+  })
+
+  it('defaults a cleared field to 1, not 0', () => {
+    // A cleared <input type="number"> submits '', not null. Number('') is
+    // 0, a valid non-negative integer, so a naive `Number(raw ?? 1)` would
+    // silently write target = 0 instead of falling back — every generated
+    // or edited half-day would then read "0/0" and never trigger the
+    // member-facing "Il manque du monde" prompt.
+    expect(parseTarget('')).toBe(1)
+  })
+
+  it('reads a genuine 0 as 0', () => {
+    // Once the field actually holds '0' it must be trusted: a publisher
+    // can legitimately mark a half-day as needing nobody.
+    expect(parseTarget('0')).toBe(0)
+  })
+
+  it('parses an ordinary value', () => {
+    expect(parseTarget('3')).toBe(3)
   })
 })
 

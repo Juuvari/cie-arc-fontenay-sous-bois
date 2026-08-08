@@ -36,13 +36,13 @@ const WEEKDAYS = [
  */
 function RemoveMemberForm({
   sessionId,
-  profileId,
+  memberId,
   memberName,
   eventId,
   eventSlug,
 }: {
   sessionId: string
-  profileId: string
+  memberId: string
   memberName: string
   eventId: string
   eventSlug: string
@@ -58,7 +58,7 @@ function RemoveMemberForm({
   return (
     <form action={formAction} className="flex items-center gap-1">
       <input type="hidden" name="sessionId" value={sessionId} />
-      <input type="hidden" name="profileId" value={profileId} />
+      <input type="hidden" name="memberId" value={memberId} />
       <input type="hidden" name="eventId" value={eventId} />
       <input type="hidden" name="slug" value={eventSlug} />
       <span>{memberName}</span>
@@ -70,7 +70,7 @@ function RemoveMemberForm({
       >
         ×
       </button>
-      {state.error && <p role="alert" className="text-sauge">{state.error}</p>}
+      {state.error && <p role="alert" className="text-alerte">{state.error}</p>}
     </form>
   )
 }
@@ -238,7 +238,7 @@ function SessionCard({
           <li key={memberId}>
             <RemoveMemberForm
               sessionId={session.id}
-              profileId={memberId}
+              memberId={memberId}
               memberName={session.memberNames[index]}
               eventId={eventId}
               eventSlug={eventSlug}
@@ -253,7 +253,7 @@ function SessionCard({
         <input type="hidden" name="slug" value={eventSlug} />
         <label className="block">
           <span className="label-caps block text-foret">Ajouter un membre</span>
-          <select name="profileId" className="mt-1 rounded-sm border p-2" defaultValue="">
+          <select name="memberId" className="mt-1 rounded-sm border p-2" defaultValue="">
             <option value="" disabled>
               Choisir…
             </option>
@@ -323,15 +323,17 @@ export function RosterEditor({
       {unavailable && (
         <p className="mb-8 rounded-sm bg-parchemin-2 p-4 font-semibold text-foret">
           Les demi-journées existantes n&apos;ont pas pu être chargées. La liste ci-dessous est
-          peut-être incomplète — ne lancez pas de génération avant d&apos;avoir vérifié que la
-          base de données est de nouveau disponible, pour ne pas créer de doublons.
+          peut-être incomplète — attendez que la base de données soit de nouveau disponible
+          avant de lancer une génération, pour pouvoir voir ce qui existe déjà.
         </p>
       )}
 
       <GenerateRosterForm eventId={eventId} eventSlug={eventSlug} />
 
       <h2 className="mb-4 text-xl">
-        {sessions.length} demi-journée{sessions.length > 1 ? 's' : ''}
+        {unavailable
+          ? 'Demi-journées'
+          : `${sessions.length} demi-journée${sessions.length > 1 ? 's' : ''}`}
       </h2>
 
       {sessions.length === 0 && !unavailable && (

@@ -82,6 +82,15 @@ describe('palette meets WCAG AA', () => {
     expect(contrastRatio(FORET, PARCHEMIN_2)).toBeGreaterThanOrEqual(4.5)
   })
 
+  // RosterEditor.tsx (task 4) uses text-alerte for every form error inside
+  // the parchemin-2 session cards, including RemoveMemberForm's "Retrait
+  // impossible.". This file's convention is to encode every pairing the
+  // design relies on, so the alerte-on-parchemin-2 pairing gets its own
+  // assertion rather than relying on the parchemin one above.
+  it('alert text on parchemin-2 reaches 4.5:1 (small text)', () => {
+    expect(contrastRatio(ALERTE, PARCHEMIN_2)).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('brass text on parchemin-2 is below the small-text floor, so must not be used for it', () => {
     // A guard, not a wish: if someone "fixes" the band's hover colour back
     // to brass (to match the entry links inside the day cells, which sit on
