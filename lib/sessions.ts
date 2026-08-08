@@ -1,0 +1,108 @@
+/**
+ * Half-day sessions beneath an event — the prix général's permanences.
+ *
+ * Everything here is pure: no database, no clock, no Date.now(). A session
+ * is a DATE and a half-day, never an instant, so nothing in this file may
+ * reach for lib/paris-time.ts. All arithmetic runs in UTC because UTC has no
+ * DST, which makes "add one day" mean exactly that on every day of the year.
+ */
+
+export type Slot = 'matin' | 'apres_midi'
+
+export type GeneratedSession = {
+  /** 'YYYY-MM-DD' */
+  sessionDate: string
+  slot: Slot
+}
+
+export const SLOT_LABELS: Record<Slot, string> = {
+  matin: 'Matin',
+  apres_midi: 'Après-midi',
+}
+
+/** matin always before apres_midi, whatever order the caller supplied. */
+const SLOT_ORDER: Slot[] = ['matin', 'apres_midi']
+
+const DAY_MS = 86_400_000
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** 'YYYY-MM-DD' → epoch ms at UTC midnight, or null if unparseable. */
+function utcMidnight(iso: string): number | null {
+  if (!ISO_DATE.test(iso)) return null
+  const ms = Date.parse(`${iso}T00:00:00Z`)
+  return Number.isNaN(ms) ? null : ms
+}
+
+/** epoch ms → 'YYYY-MM-DD', read back in UTC. */
+function isoDate(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10)
+}
+
+/**
+ * Every (date, slot) pair in the inclusive range that falls on one of the
+ * chosen weekdays (0 = Sunday … 6 = Saturday).
+ *
+ * An empty selection, an unparseable date, or an end before the start all
+ * yield an empty array rather than a throw. The admin form is where an
+ * impossible range becomes a message to a human; here it is simply a range
+ * containing nothing.
+ */
+export function generateSessions(
+  from: string,
+  to: string,
+  weekdays: number[],
+  slots: Slot[],
+): GeneratedSession[] {
+  const start = utcMidnight(from)
+  const end = utcMidnight(to)
+  if (start === null || end === null || end < start) return []
+
+  const wanted = new Set(weekdays)
+  const orderedSlots = SLOT_ORDER.filter((slot) => slots.includes(slot))
+  if (wanted.size === 0 || orderedSlots.length === 0) return []
+
+  const out: GeneratedSession[] = []
+  for (let ms = start; ms <= end; ms += DAY_MS) {
+    if (!wanted.has(new Date(ms).getUTCDay())) continue
+    const sessionDate = isoDate(ms)
+    for (const slot of orderedSlots) {
+      out.push({ sessionDate, slot })
+    }
+  }
+  return out
+}
+
+/** Form input is whatever the caller sent. Keep the recognised, drop the rest. */
+export function parseSlots(raw: FormDataEntryValue[]): Slot[] {
+  const seen = raw.map(String)
+  return SLOT_ORDER.filter((slot) => seen.includes(slot))
+}
+
+export function parseWeekdays(raw: FormDataEntryValue[]): number[] {
+  const out: number[] = []
+  for (const value of raw) {
+    const day = Number(String(value))
+    if (Number.isInteger(day) && day >= 0 && day <= 6 && !out.includes(day)) {
+      out.push(day)
+    }
+  }
+  return out
+}
+
+const DATE_FORMAT = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  // The date carries no timezone, so it is read back in the one it was
+  // built in. Without this the formatter uses the host's zone and a date
+  // west of Greenwich renders as the day before.
+  timeZone: 'UTC',
+})
+
+/** '2026-05-16' → 'samedi 16 mai 2026'. */
+export function formatSessionDate(sessionDate: string): string {
+  const ms = utcMidnight(sessionDate)
+  if (ms === null) return sessionDate
+  return DATE_FORMAT.format(new Date(ms))
+}
