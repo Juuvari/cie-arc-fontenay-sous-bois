@@ -152,10 +152,11 @@ export function parseWeekdays(raw: FormDataEntryValue[]): number[] {
  * `Number(formData.get('target') ?? 1)` never falls back to 1, because `??`
  * only fires on `null`/`undefined`. `Number('')` is `0`, a valid integer
  * >= 0, so it would silently pass validation and write target = 0 for the
- * generator or an edited half-day. Only the genuinely-missing case (the
- * field absent from the form entirely) defaults to 1; an emptied field is
- * read as the 0 it plainly is, and the caller's own `target < 0` /
- * non-integer guard is what rejects it.
+ * generator or an edited half-day. Both the absent field and the emptied
+ * one therefore default to 1: "no answer" and "the answer was erased" mean
+ * the same thing here, and neither means zero. A publisher who genuinely
+ * wants a half-day nobody need staff types 0, which passes through
+ * untouched.
  *
  * `.trim()` before the empty-string check for the same reason: `Number(' ')`,
  * `Number('\t')` and `Number('\n')` are all `0` too — JavaScript's numeric
