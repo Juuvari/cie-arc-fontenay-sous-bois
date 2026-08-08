@@ -77,7 +77,17 @@ I did not do any of this. It needs accounts and credentials.
 **Schema pushed through migration `0009`. Code deployed through cycle 4.**
 Migrations `0008` (the member directory, cycle 2) and `0009` (events, series
 and the agenda, cycle 3) both landed on 2026-08-08 and the club's webmaster
-confirmed the site works. There is no outstanding `db push`.
+confirmed the site works.
+
+**Migration `0010` (permanences, cycle 5) is outstanding.** It must be
+pushed with `npx supabase db push` **before or with** the code deploy, never
+after. Vercel deploys automatically on push to `main`; `supabase db push` is
+a manual step a human has to remember to run — so if the code ships first,
+`list_event_sessions` does not exist yet, the roster's RPC call errors, and
+every signed-in member sees "Les permanences sont momentanément
+indisponibles." on **every event page**, including events that have no
+permanences and never will. Run the migration first, or in the same breath
+as the deploy — do not let the code get ahead of it.
 
 Cycle 4 (the visual cleanup) added no migration at all, so nothing about it
 depends on the schema.
@@ -263,6 +273,44 @@ either.
    - Do that for an event spanning two months, viewed from its **second**
      month. The band must open on the first row of that month. If it opens
      nothing, the placement rule has drifted (see §3).
+
+   Added by cycle 5 (permanences). **These need migration `0010`** — push it
+   before or with the code deploy (see "Where production stands" above), then
+   check:
+
+   - Open a public event as a signed-in approved member and see a
+     "Permanences" section, if the event has sessions.
+   - Open the same event signed out: no "Permanences" section anywhere in
+     the page source, not even an empty one.
+   - Sign up for a half-day and see your name and the count update; remove
+     yourself and see both revert.
+   - As a board member, suspend a test account signed up for a half-day and
+     confirm their name drops off that session's roster and the count goes
+     down — while the session itself still appears, target and note intact.
+   - In `/admin/agenda/[id]/permanences`, generate a range of half-days,
+     edit one's target and note, add a member by hand, then delete a
+     half-day and confirm the confirm dialog names what it destroys.
+   - Delete an event that has permanences from `/admin/agenda` and confirm
+     the confirm dialog also names the permanences and signups it takes
+     with it.
+
+   Also added by cycle 5: four questions the club has not yet answered
+   (spec §9). None of them block launch — the schema holds whatever the
+   answers turn out to be — but the roster is not fully truthful until
+   they're settled. **Do not answer these from this document; ask the
+   board:**
+
+   - How many people should staff a half-day? The `target` default of `1`
+     is a placeholder, marked as one on the admin generator screen ("À
+     confirmer avec le bureau.").
+   - What hours does a permanence run? If the club has standard hours,
+     they belong in each session's `note` — nothing in the schema assumes
+     a start or end time.
+   - What are the prix général's real dates for the coming season? Needed
+     before any session is generated on production.
+   - Are both half-days (matin and après-midi) staffed every day it runs,
+     or only some? This only changes which boxes the admin ticks in the
+     generator, not the schema.
 
 ---
 
