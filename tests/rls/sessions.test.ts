@@ -103,8 +103,14 @@ describe('an anonymous visitor', () => {
   })
 
   it('gets nothing from list_event_sessions', async () => {
-    const { data } = await anonClient().rpc('list_event_sessions', { p_event_id: eventId })
+    const { data, error } = await anonClient().rpc('list_event_sessions', { p_event_id: eventId })
     expect(data ?? []).toHaveLength(0)
+    // An empty array alone does not say which layer refused anon: the
+    // REVOKE on the function, or is_approved_member() inside it returning
+    // zero rows. Asserting the error too names the REVOKE as the one
+    // holding — silently losing it is the exact regression this cycle
+    // produced once.
+    expect(error).not.toBeNull()
   })
 })
 
@@ -300,6 +306,49 @@ describe('an approved member', () => {
       expect(apresMidi.member_ids).toEqual([])
     } finally {
       await deleteUser(userId)
+    }
+  })
+
+  it('drops a suspended signee from the roster but keeps the session', async () => {
+    // The board suspends someone mid-cycle; the half-day they signed up for
+    // must not silently read as fully staffed. list_event_sessions()'s left
+    // join to profiles carries `and p.status = 'approved'` for exactly this
+    // (0010_session_rosters.sql) — same rule as list_directory() in 0008,
+    // applied in the join's ON rather than the query's WHERE so the session
+    // row itself survives a suspended signee instead of disappearing with
+    // them.
+    const reader = await approvedMember()
+    const { client, userId } = await approvedMember()
+    try {
+      const { error: setupError } = await client
+        .from('session_signups')
+        .insert({ session_id: apresMidiId, profile_id: userId })
+      expect(setupError).toBeNull()
+
+      const { data: profile } = await serviceClient()
+        .from('profiles')
+        .select('display_name')
+        .eq('id', userId)
+        .single()
+      const displayName = profile!.display_name as string
+
+      await serviceClient().from('profiles').update({ status: 'suspended' }).eq('id', userId)
+
+      const { data, error } = await reader.client.rpc('list_event_sessions', {
+        p_event_id: eventId,
+      })
+      expect(error).toBeNull()
+
+      type RosterRow = { id: string; member_ids: string[]; member_names: string[] }
+      const row = ((data ?? []) as RosterRow[]).find((r) => r.id === apresMidiId)
+      // The session itself must still come back...
+      expect(row).toBeDefined()
+      // ...but the suspended member's name and id must not.
+      expect(row!.member_ids).not.toContain(userId)
+      expect(row!.member_names).not.toContain(displayName)
+    } finally {
+      await deleteUser(userId)
+      await deleteUser(reader.userId)
     }
   })
 })

@@ -138,7 +138,17 @@ as $$
     )
   from public.event_sessions s
   left join public.session_signups g on g.session_id = s.id
-  left join public.profiles p on p.id = g.profile_id
+  -- The approved-only filter belongs in this join's ON, not in the WHERE
+  -- below. A WHERE would run after the left join and reject any row whose
+  -- p.status came back null — which is every session with zero signups, or
+  -- one where every signee is now suspended — deleting whole sessions from
+  -- the roster instead of just the suspended member's name. In the ON, a
+  -- suspended signee's profile row simply fails to match, exactly as if
+  -- g.profile_id were null, and the session survives with one fewer name.
+  -- Mirrors list_directory()'s `where p.status = 'approved'` (0008), applied
+  -- at the join instead of the query's WHERE because this join is optional.
+  left join public.profiles p
+    on p.id = g.profile_id and p.status = 'approved'
   where s.event_id = p_event_id
     -- In the WHERE, not a guard clause that raises: a pending or suspended
     -- caller gets an empty set rather than an error. Same shape as
