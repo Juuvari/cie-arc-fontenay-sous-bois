@@ -91,6 +91,16 @@ export function Permanences({
                     <input type="hidden" name="slug" value={eventSlug} />
                     <button
                       type="submit"
+                      // A 30-session roster has thirty identically-labelled
+                      // buttons; without this a screen-reader user hears
+                      // "Je m'inscris" thirty times with nothing tying each
+                      // to its date. Same shape as RosterEditor.tsx's
+                      // `aria-label={`Retirer ${memberName}`}`. The label
+                      // text after the em dash is extra, not a replacement —
+                      // Playwright's getByRole name match is substring, not
+                      // exact, so tests/e2e/permanences.spec.ts's
+                      // `{ name: 'Je m’inscris' }` still matches.
+                      aria-label={`${signedUp ? 'Me désinscrire' : 'Je m’inscris'} — ${formatSessionDate(session.sessionDate)} ${SLOT_LABELS[session.slot]}`}
                       className="label-caps inline-block rounded-sm border border-foret px-4 py-2 font-semibold text-foret transition-colors hover:bg-foret hover:text-parchemin"
                     >
                       {signedUp ? 'Me désinscrire' : 'Je m’inscris'}
