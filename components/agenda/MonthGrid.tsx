@@ -30,6 +30,12 @@ function Band({ entry, closeHref }: { entry: AgendaEntry; closeHref: string }) {
       <td
         colSpan={7}
         id={`evenement-${entry.slug}`}
+        // The fragment target must itself be focusable for the toggle
+        // link's `#evenement-<slug>` anchor to actually move focus here
+        // (and let a screen reader announce the band on arrival) rather
+        // than only scrolling it into view. -1 keeps it out of the Tab
+        // sequence — it's a landing spot, not a stop along the way.
+        tabIndex={-1}
         className="border border-foret/15 bg-parchemin-2 p-5 align-top"
       >
         <div className="flex items-start gap-4">
@@ -41,14 +47,18 @@ function Band({ entry, closeHref }: { entry: AgendaEntry; closeHref: string }) {
               {entry.place ? ` — ${entry.place}` : ''}
             </p>
             {entry.excerpt && <p className="mt-2 text-corps">{entry.excerpt}</p>}
+            {/* hover:text-sauge, not laiton: this cell sits on
+                --parchemin-2, where laiton measures 2.95:1 (below even the
+                3:1 large-text floor). sauge reaches 4.99:1 here — see
+                tests/unit/contrast.test.ts. */}
             <Link
               href={`/agenda/${entry.slug}`}
-              className="label-caps mt-3 inline-block text-foret hover:text-laiton"
+              className="label-caps mt-3 inline-block text-foret hover:text-sauge"
             >
               Voir la page complète
             </Link>
           </div>
-          <Link href={closeHref} className="label-caps ml-auto shrink-0 text-foret hover:text-laiton">
+          <Link href={closeHref} className="label-caps ml-auto shrink-0 text-foret hover:text-sauge">
             Fermer
           </Link>
         </div>

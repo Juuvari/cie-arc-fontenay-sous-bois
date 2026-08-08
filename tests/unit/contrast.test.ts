@@ -8,7 +8,11 @@ const FORET = '#1F3D2B'
 // borders. #A97E44 measures 3.23:1. See task-2-report.md for the full record.
 const LAITON = '#A97E44'
 const LAITON_CLAIR = '#D9B676'
+const SAUGE = '#3E6B4A'
 const PARCHEMIN = '#F5F1E6'
+// The calendar band's cell background (MonthGrid.tsx's <Band>), one step
+// darker than --parchemin.
+const PARCHEMIN_2 = '#EDE7D6'
 const BODY = '#3d4249'
 const SECONDARY = '#5a6159'
 // Used for the admin login form's error alert (text-sm, small text). See
@@ -68,6 +72,23 @@ describe('palette meets WCAG AA', () => {
     // its label brass to match Nous rejoindre, this states why that is wrong.
     expect(contrastRatio(LAITON, PARCHEMIN)).toBeLessThan(4.5)
     expect(contrastRatio(LAITON_CLAIR, PARCHEMIN)).toBeLessThan(4.5)
+  })
+
+  it('the calendar band’s link colour (sauge) on parchemin-2 reaches 4.5:1', () => {
+    expect(contrastRatio(SAUGE, PARCHEMIN_2)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('the calendar band’s resting text colour (foret) on parchemin-2 reaches 4.5:1', () => {
+    expect(contrastRatio(FORET, PARCHEMIN_2)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('brass text on parchemin-2 is below the small-text floor, so must not be used for it', () => {
+    // A guard, not a wish: if someone "fixes" the band's hover colour back
+    // to brass (to match the entry links inside the day cells, which sit on
+    // plain --parchemin and are fine there), this states why that is wrong
+    // for the band specifically — it sits on the darker --parchemin-2, where
+    // brass drops to 2.95:1, below even the 3:1 large-text floor.
+    expect(contrastRatio(LAITON, PARCHEMIN_2)).toBeLessThan(4.5)
   })
 })
 
