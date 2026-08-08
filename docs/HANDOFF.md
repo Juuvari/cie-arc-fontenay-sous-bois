@@ -72,14 +72,18 @@ the rest of the tradition group.
 
 I did not do any of this. It needs accounts and credentials.
 
-### Where production stands, as of 2026-08-07
+### Where production stands, as of 2026-08-08
 
-Schema pushed through migration `0007`. **Two migrations are not yet on
-production: `0008` (the member directory, cycle 2) and `0009` (events,
-series and the agenda, this cycle).** Run `npx supabase db push` before
-either feature will work at all — until then, the agenda and directory
-pages are live in the deployed code but every query they make fails against
-tables that don't exist yet on the production database.
+**Schema pushed through migration `0009`. Code deployed through cycle 4.**
+Migrations `0008` (the member directory, cycle 2) and `0009` (events, series
+and the agenda, cycle 3) both landed on 2026-08-08 and the club's webmaster
+confirmed the site works. There is no outstanding `db push`.
+
+Cycle 4 (the visual cleanup) added no migration at all, so nothing about it
+depends on the schema.
+
+**Every remaining item in this section is about email**, below. That is the
+only thing still standing between the site and real members.
 
 **Google sign-in is live and verified by hand** — the one thing that could
 not be tested locally at all.
@@ -112,11 +116,11 @@ signup producing an admin notification. Nothing in the test suite can see
 either.
 
 1. **Create the Supabase project — done.** Region `eu-west-3` (Paris) keeps
-   member data in the EU. Then `npx supabase link --project-ref <ref>` and
-   `npx supabase db push`. The project exists and is linked, and the schema
-   is pushed through `0007` (see "Where production stands" above) — the
-   remaining `db push` is for migrations `0008` and `0009`, not for creating
-   the project itself.
+   member data in the EU. The project exists, is linked, and the schema is
+   pushed through `0009` (see "Where production stands" above). Nothing is
+   outstanding here. Future cycles that add a migration will need
+   `npx supabase db push` again — a git push and a schema push are separate
+   actions and neither implies the other.
 
 2. **Set up Google sign-in — done, verified by hand.** The button is in the
    code (on `/connexion` and `/inscription`); the flow below is what makes it
@@ -225,8 +229,8 @@ either.
    confirm it 404s in a private window; upload a gallery photo; submit the
    contact form and confirm it arrives; open the site on a phone.
 
-   Added this cycle, once `npx supabase db push` has landed migration
-   `0009`:
+   Added by cycle 3. Migration `0009` is on production as of 2026-08-08, so
+   these can be done now:
 
    - Create an event in the admin and see it appear on both `/agenda` and
      the homepage's "Prochains événements".
