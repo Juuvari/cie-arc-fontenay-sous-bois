@@ -34,23 +34,55 @@ create index session_registrations_session_idx
 
 alter table public.session_registrations enable row level security;
 
--- anon gets NOTHING: no grant, no policy. A crafted PostgREST request from
--- a browser cannot reach this table at all. The only writer is
--- register_for_session(), called by the server action as service_role.
+-- Nobody but service_role gets a direct grant on this table — not anon,
+-- not authenticated, not even publishers. A crafted PostgREST request
+-- cannot reach it at all, from any role. The only writer is
+-- register_for_session(), and the only reads/deletes are the two functions
+-- below (list_session_registrations, cancel_registration), both scoped and
+-- both gated on is_publisher() rather than a table-wide policy.
+--
+-- An earlier version of this migration granted authenticated SELECT and
+-- DELETE with a `using (is_publisher())` DELETE policy and no SELECT
+-- policy, on the theory that the SELECT grant alone was enough for a
+-- DELETE's WHERE clause to evaluate. Verified directly against Postgres
+-- (a raw session as `authenticated`, RLS on, no SELECT policy): the DELETE
+-- ran without error but matched zero rows every time — the SELECT grant is
+-- necessary for the WHERE clause to be parsed, but a SELECT *policy* is
+-- separately necessary for the row to be visible to the scan the DELETE
+-- performs, and neither the grant nor the DELETE policy substitutes for
+-- it. Restoring a SELECT policy would have fixed the delete, but it would
+-- also hand every publisher unfiltered PostgREST access to every
+-- registrant's name, email and phone across every session — the table
+-- holds the personal data of people with no relationship to the club, some
+-- possibly minors, and least exposure wins. A SECURITY DEFINER function
+-- avoids the conflict entirely: it runs with the function owner's
+-- privileges, so no caller-side table grant is needed at all.
 revoke all on public.session_registrations from anon, authenticated;
-grant select, delete on public.session_registrations to authenticated, service_role;
+grant select, delete on public.session_registrations to service_role;
 grant insert on public.session_registrations to service_role;
 
--- Publishers read and delete; deleting is how a cancellation happens.
--- There is deliberately no member-level select policy: an approved member
--- sees only a count, through list_event_sessions.
-create policy "publishers read registrations"
-  on public.session_registrations for select to authenticated
-  using (public.is_publisher());
+-- Cancellation, as a scoped function rather than a table-level DELETE
+-- policy — see the comment above for why. `is_publisher()` in the body,
+-- not a raising guard, so a non-publisher calling it directly gets `false`
+-- rather than deleting anything; same shape as list_session_registrations.
+create function public.cancel_registration(p_registration_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_catalog
+as $$
+begin
+  if not public.is_publisher() then
+    return false;
+  end if;
 
-create policy "publishers delete registrations"
-  on public.session_registrations for delete to authenticated
-  using (public.is_publisher());
+  delete from public.session_registrations where id = p_registration_id;
+  return found;
+end;
+$$;
+
+revoke execute on function public.cancel_registration(uuid) from public, anon;
+grant execute on function public.cancel_registration(uuid) to authenticated;
 
 -- Same shape as 0003's contact_rate_limit: a separate table rather than a
 -- column on that one, because the contact form is live and this cycle must

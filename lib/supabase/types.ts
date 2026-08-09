@@ -576,6 +576,10 @@ export type Database = {
       assert_admin: { Args: never; Returns: undefined }
       assert_member_exists: { Args: { target: string }; Returns: undefined }
       assert_not_last_admin: { Args: { target: string }; Returns: undefined }
+      cancel_registration: {
+        Args: { p_registration_id: string }
+        Returns: boolean
+      }
       is_admin: { Args: never; Returns: boolean }
       is_approved_member: { Args: never; Returns: boolean }
       is_publisher: { Args: never; Returns: boolean }

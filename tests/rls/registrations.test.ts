@@ -185,15 +185,30 @@ describe('register_for_session', () => {
     // regression it exists for. Repeating the race against a *fresh*
     // one-place session on every round, many times over, does catch it
     // reliably: an audit of this exact loop, run against a build with the
-    // row lock removed, oversold on the large majority of its 10 rounds
-    // every time it was tried, and never oversold once with the lock in
-    // place. Ten rounds is deliberately more than the minimum that showed a
-    // failure, for margin.
+    // row lock removed, oversold on 60-80% of its 10 rounds across several
+    // separate runs, and never oversold once across several runs with the
+    // lock in place. Treating the miss rate as p ≈ 0.7 per round, 10
+    // independent rounds gives a miss probability of roughly (1-0.7)^10 ≈
+    // 6×10⁻⁶ — ten rounds is comfortably past the minimum that showed a
+    // failure, with margin.
+    //
+    // That audit was run out-of-band (a modified copy of this test, run by
+    // hand against a deliberately broken build) — this loop, on its own,
+    // has no runtime evidence that any given round's two calls actually
+    // overlapped on Postgres; its power to catch a regression rests on that
+    // one-time measurement, not on anything this file can re-verify for
+    // itself. Nobody involved fully knows *why* two calls issued together
+    // via Promise.all sometimes fail to race inside this test runner even
+    // though the identical calls reliably do race from a plain Node script
+    // outside it — only that they do, empirically. Recording that
+    // uncertainty here rather than only in the task report, since a future
+    // change to the test tooling could silently change this number again.
     const admin = serviceClient()
     const ROUNDS = 10
     const overselds: number[] = []
+    const rushEventIds: string[] = []
     for (let round = 0; round < ROUNDS; round++) {
-      const { data: event } = await admin
+      const { data: event, error: eventError } = await admin
         .from('events')
         .insert({
           slug: `prix-general-inscription-rush-${round}`,
@@ -204,7 +219,10 @@ describe('register_for_session', () => {
         })
         .select('id')
         .single()
-      const { data: session } = await admin
+      if (eventError) throw eventError
+      rushEventIds.push(event!.id)
+
+      const { data: session, error: sessionError } = await admin
         .from('event_sessions')
         .insert({
           event_id: event!.id,
@@ -215,17 +233,32 @@ describe('register_for_session', () => {
         })
         .select('id')
         .single()
+      if (sessionError) throw sessionError
 
       const [a, b] = await Promise.all([
         register(session!.id, `rush-${round}-a@example.test`),
         register(session!.id, `rush-${round}-b@example.test`),
       ])
-      if ([a, b].filter((r) => r === 'ok').length !== 1) overselds.push(round)
+
+      // Checks both the strings register_for_session returned AND the real
+      // row count — the loop previously inspected only the former, which
+      // would miss a round that (in principle) reported exactly one 'ok'
+      // while somehow leaving zero or two rows behind.
+      const { count } = await admin
+        .from('session_registrations')
+        .select('id', { count: 'exact', head: true })
+        .eq('session_id', session!.id)
+      const oversold = [a, b].filter((r) => r === 'ok').length !== 1 || count !== 1
+      if (oversold) overselds.push(round)
     }
 
-    // Every round must have serialised to exactly one winner; listing which
-    // rounds failed (rather than just a boolean) keeps a future failure
-    // legible instead of a single opaque assertion.
+    // Clean up rather than relying on another file's beforeAll to wipe
+    // `events` — this test should not depend on run order across files.
+    await admin.from('events').delete().in('id', rushEventIds)
+
+    // Every round must have serialised to exactly one winner and exactly
+    // one row; listing which rounds failed (rather than just a boolean)
+    // keeps a future failure legible instead of a single opaque assertion.
     expect(overselds).toEqual([])
   })
 
@@ -270,14 +303,61 @@ describe('an anonymous visitor', () => {
   })
 
   it('sees places remaining but no member and no registrant', async () => {
+    // openId's capacity (2) is a fixture constant, not something that
+    // depends on file order; how many of those 2 places are taken by this
+    // point does, so that half of the arithmetic is derived rather than
+    // hard-coded — same reasoning as realRegistrationCount elsewhere in
+    // this file.
+    const openTaken = await realRegistrationCount(openId)
     const { data, error } = await anonClient().rpc('list_public_sessions', {
       p_event_id: eventId,
     })
     expect(error).toBeNull()
     const open = (data ?? []).find((row: { id: string }) => row.id === openId)
-    expect(open.places_restantes).toBe(0)
+    expect(open.places_restantes).toBe(Math.max(2 - openTaken, 0))
     expect(JSON.stringify(data)).not.toContain('archer1@example.test')
     expect(JSON.stringify(data)).not.toContain('Durand')
+  })
+
+  it('computes a genuinely non-zero places_restantes, not just the greatest(...,0) floor', async () => {
+    // The assertion above only ever exercises places_restantes at 0 (openId
+    // is full by then), which is the one value `greatest(capacity - taken,
+    // 0)` produces no matter how it is written — even backwards, as
+    // `taken - capacity`, or reading the wrong column entirely. A fresh
+    // session with exactly one of several places taken is the case that
+    // actually proves the arithmetic a visiting archer reads on the page.
+    const admin = serviceClient()
+    const { data: event, error: eventError } = await admin
+      .from('events')
+      .insert({
+        slug: 'prix-general-inscription-places-restantes',
+        title: 'Prix général (fixture)',
+        category_slug: 'concours',
+        visibility: 'public',
+        starts_at: IN_A_WEEK,
+      })
+      .select('id')
+      .single()
+    if (eventError) throw eventError
+
+    const { data: session, error: sessionError } = await admin
+      .from('event_sessions')
+      .insert({
+        event_id: event!.id,
+        session_date: '2026-05-16',
+        slot: 'matin',
+        public_registration: true,
+        public_capacity: 3,
+      })
+      .select('id')
+      .single()
+    if (sessionError) throw sessionError
+
+    expect(await register(session!.id, 'places-restantes@example.test')).toBe('ok')
+
+    const { data } = await anonClient().rpc('list_public_sessions', { p_event_id: event!.id })
+    const row = (data ?? []).find((r: { id: string }) => r.id === session!.id)
+    expect(row.places_restantes).toBe(2)
   })
 
   it('cannot read the rate-limit table', async () => {
@@ -291,8 +371,44 @@ describe('an approved member who is not a publisher', () => {
   it('cannot read registrations directly', async () => {
     const { client, userId } = await approvedMember()
     try {
-      const { data } = await client.from('session_registrations').select('id')
+      // `authenticated` holds no grant at all on this table (same
+      // treatment as anon and as registration_rate_limit) — reading and
+      // cancelling both go exclusively through scoped functions. A hard
+      // 42501-style refusal, not a filtered-empty result, is the correct
+      // shape here, so both error and data are asserted.
+      const { data, error } = await client.from('session_registrations').select('id')
+      expect(error).not.toBeNull()
       expect(data ?? []).toHaveLength(0)
+    } finally {
+      await deleteUser(userId)
+    }
+  })
+
+  it('cannot cancel a registration', async () => {
+    const { client, userId } = await approvedMember()
+    try {
+      const { data: victim } = await serviceClient()
+        .from('session_registrations')
+        .select('id')
+        .eq('session_id', openId)
+        .limit(1)
+        .single()
+
+      // cancel_registration is granted to authenticated broadly (same
+      // pattern as list_session_registrations) and gates internally on
+      // is_publisher(), so the call itself succeeds but must report failure
+      // and must not touch the row.
+      const { data, error } = await client.rpc('cancel_registration', {
+        p_registration_id: victim!.id,
+      })
+      expect(error).toBeNull()
+      expect(data).toBe(false)
+
+      const { data: stillThere } = await serviceClient()
+        .from('session_registrations')
+        .select('id')
+        .eq('id', victim!.id)
+      expect(stillThere).toHaveLength(1)
     } finally {
       await deleteUser(userId)
     }
@@ -341,6 +457,72 @@ describe('an approved member who is not a publisher', () => {
   })
 })
 
+describe('the roster does not fan out registrations against signups', () => {
+  // 0011's list_event_sessions comment explains at length why
+  // registration_count is a scalar subquery and not a third left join: a
+  // join would fan out against session_signups and multiply every member's
+  // name, and (less obviously) inflate registration_count by the number of
+  // signups too. Nothing else in this file can catch that regression —
+  // every other test here creates zero session_signups rows, so
+  // member_ids/member_names are empty everywhere else, and a join-based
+  // implementation would coincidentally produce the same (correct-looking)
+  // registration_count when there are no signups to fan out against. This
+  // is the one test with both a nonzero signup count and a nonzero
+  // registration count on the same session, asserted together.
+  it('reports the true registration count alongside a nonzero signup count', async () => {
+    const admin = serviceClient()
+    const { data: event, error: eventError } = await admin
+      .from('events')
+      .insert({
+        slug: 'prix-general-inscription-fanout',
+        title: 'Prix général (fixture)',
+        category_slug: 'concours',
+        visibility: 'public',
+        starts_at: IN_A_WEEK,
+      })
+      .select('id')
+      .single()
+    if (eventError) throw eventError
+
+    const { data: session, error: sessionError } = await admin
+      .from('event_sessions')
+      .insert({
+        event_id: event!.id,
+        session_date: '2026-05-16',
+        slot: 'matin',
+        public_registration: true,
+        public_capacity: 5,
+      })
+      .select('id')
+      .single()
+    if (sessionError) throw sessionError
+
+    const memberA = await approvedMember()
+    const memberB = await approvedMember()
+    try {
+      const { error: signupError } = await admin.from('session_signups').insert([
+        { session_id: session!.id, profile_id: memberA.userId },
+        { session_id: session!.id, profile_id: memberB.userId },
+      ])
+      if (signupError) throw signupError
+
+      expect(await register(session!.id, 'fanout-1@example.test')).toBe('ok')
+      expect(await register(session!.id, 'fanout-2@example.test')).toBe('ok')
+      expect(await register(session!.id, 'fanout-3@example.test')).toBe('ok')
+
+      const { data } = await memberA.client.rpc('list_event_sessions', {
+        p_event_id: event!.id,
+      })
+      const row = (data ?? []).find((r: { id: string }) => r.id === session!.id)
+      expect(row.member_ids).toHaveLength(2)
+      expect(row.registration_count).toBe(3)
+    } finally {
+      await deleteUser(memberA.userId)
+      await deleteUser(memberB.userId)
+    }
+  })
+})
+
 describe('a publisher', () => {
   it('reads the registrants through list_session_registrations', async () => {
     const { client, userId } = await createPublisherClient()
@@ -358,7 +540,28 @@ describe('a publisher', () => {
     }
   })
 
-  it('deletes a registration, freeing the place', async () => {
+  it('cannot read a registration directly — list_session_registrations is the sole read path', async () => {
+    // Migration 0011 gives publishers no table-level grant at all on this
+    // table (not even SELECT): they read registrants only through
+    // list_session_registrations (asserted above), scoped to one session,
+    // never a table-wide read, and cancel only through cancel_registration.
+    // A raw select is a hard permission refusal, same shape as anon's.
+    const { client, userId } = await createPublisherClient()
+    try {
+      const { data, error } = await client.from('session_registrations').select('id')
+      expect(error).not.toBeNull()
+      expect(data ?? []).toHaveLength(0)
+    } finally {
+      await deleteUser(userId)
+    }
+  })
+
+  it('cancels a registration through cancel_registration, freeing the place', async () => {
+    // Cancellation is a function call, not a table DELETE — see 0011's
+    // comment on cancel_registration for why a direct DELETE policy was
+    // tried and rejected (it silently deletes zero rows without a SELECT
+    // policy, and a SELECT policy would expose every registrant's PII to
+    // every publisher via raw PostgREST).
     const { client, userId } = await createPublisherClient()
     try {
       const { data: rows } = await serviceClient()
@@ -367,11 +570,24 @@ describe('a publisher', () => {
         .eq('session_id', openId)
         .eq('email', 'archer2@example.test')
 
-      const { error } = await client
-        .from('session_registrations')
-        .delete()
-        .eq('id', rows![0].id)
+      // The place must genuinely be gone before cancelling, or "freed by
+      // the cancellation" is unproven — it could equally be file order that
+      // left a spare place. openId's capacity is a fixture constant (2);
+      // this confirms it is exhausted right now, not merely at some
+      // earlier point in the file.
+      expect(await register(openId, 'archer-should-be-complet@example.test')).toBe('complet')
+
+      const { data: cancelled, error } = await client.rpc('cancel_registration', {
+        p_registration_id: rows![0].id,
+      })
       expect(error).toBeNull()
+      expect(cancelled).toBe(true)
+
+      const { data: gone } = await serviceClient()
+        .from('session_registrations')
+        .select('id')
+        .eq('id', rows![0].id)
+      expect(gone).toHaveLength(0)
 
       expect(await register(openId, 'archer4@example.test')).toBe('ok')
     } finally {
@@ -415,5 +631,9 @@ describe('the schema itself', () => {
         public_capacity: -1,
       })
     expect(error).not.toBeNull()
+    // Any error, including an unrelated one (a unique-constraint collision,
+    // a dropped connection), would satisfy `not.toBeNull()`. Naming the
+    // column pins this to the check constraint this test is actually about.
+    expect(error!.message).toContain('public_capacity')
   })
 })
