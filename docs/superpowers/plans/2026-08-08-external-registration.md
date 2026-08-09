@@ -1858,15 +1858,33 @@ export async function deleteRegistration(formData: FormData) {
   const slug = String(formData.get('slug') ?? '')
   if (!registrationId) return { error: 'Inscription inconnue.' }
 
-  // No is_publisher() check: the delete policy on session_registrations is
-  // the gate, and a non-publisher's delete affects no rows.
-  const { error } = await supabase
-    .from('session_registrations')
-    .delete()
-    .eq('id', registrationId)
+  // An RPC, not a direct .delete(). Task 1 established that `authenticated`
+  // holds NO grant at all on session_registrations — the table is reachable
+  // only through security-definer functions, so that a publisher's PostgREST
+  // session cannot read every visiting archer's name, email and phone across
+  // every session. A `.delete()` here would fail with permission denied.
+  //
+  // (The first draft of this plan kept a direct delete behind a publisher
+  // DELETE policy with no SELECT policy. That silently deletes ZERO rows: a
+  // SELECT *policy*, not merely the grant, is required for the row scan a
+  // DELETE's WHERE performs. Verified at the raw-SQL level, below PostgREST.)
+  //
+  // cancel_registration checks is_publisher() itself, so there is no
+  // membership check here — the same stance as every other action in this
+  // file.
+  const { data, error } = await supabase.rpc('cancel_registration', {
+    p_registration_id: registrationId,
+  })
 
   if (error) {
     console.error('deleteRegistration failed:', error)
+    return { error: 'Suppression impossible.' }
+  }
+
+  // false means either "not a publisher" or "no such row". Both are the same
+  // answer to the caller, deliberately: a non-publisher must not learn
+  // whether a registration id exists.
+  if (data !== true) {
     return { error: 'Suppression impossible.' }
   }
 
