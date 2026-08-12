@@ -15,28 +15,49 @@ type FormState = { error?: string; confirmed?: string }
 function RegistrationForm({
   session,
   eventSlug,
-  eventTitle,
+  dateHeadingId,
 }: {
   session: PublicSession
   eventSlug: string
-  eventTitle: string
+  dateHeadingId: string
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     async (_prev, formData) => (await registerForSession(formData)) ?? {},
     {},
   )
 
+  const when = `${formatSessionDate(session.sessionDate)} ${SLOT_LABELS[session.slot]}`
+
   if (state.confirmed) {
-    return <p className="mt-3 text-foret">{state.confirmed}</p>
+    // role="status" so a screen reader announces it: the form it replaces
+    // (including the button that had focus) is gone, and without this the
+    // confirmation — the higher-stakes message, the one that says a place
+    // is held — is the one message on this page that goes unannounced,
+    // while the error path below already gets role="alert". Same fix
+    // ContactForm.tsx applies to its own success message.
+    return (
+      <p role="status" className="mt-3 text-foret">
+        {state.confirmed}
+      </p>
+    )
   }
 
   return (
-    <form action={formAction} className="mt-3 flex flex-col gap-3">
+    <form
+      action={formAction}
+      aria-labelledby={dateHeadingId}
+      className="mt-3 flex flex-col gap-3"
+    >
       <input type="hidden" name="sessionId" value={session.id} />
       <input type="hidden" name="slug" value={eventSlug} />
-      <input type="hidden" name="sessionDate" value={session.sessionDate} />
+      {/* slot is still read by registerForSession, as an early shape check —
+          but sessionDate and eventTitle are not: registerForSession reads
+          the confirmation's date, slot and event title from the database
+          row under its own lock, never from the form. Sending them here
+          would be dead weight inviting a future maintainer to wire a
+          client-supplied copy back into a message, reintroducing the
+          staleness bug that lock exists to prevent. */}
       <input type="hidden" name="slot" value={session.slot} />
-      <input type="hidden" name="eventTitle" value={eventTitle} />
 
       {/* Honeypot: hidden from sighted and keyboard users, present in the
           DOM for automated form-fillers. Left blank by a human. */}
@@ -101,13 +122,19 @@ function RegistrationForm({
       <button
         type="submit"
         disabled={pending}
-        className="label-caps inline-block self-start rounded-sm border border-foret px-4 py-2 font-semibold text-foret transition-colors hover:bg-foret hover:text-parchemin"
+        // A page with several open half-days renders several identically
+        // captioned buttons ("Je m'inscris"); without a per-session label a
+        // screen-reader user hears the same phrase repeatedly with nothing
+        // tying it to a date. Same fix, same shape, as Permanences.tsx's
+        // aria-label on its own join/leave button.
+        aria-label={`Je m’inscris — ${when}`}
+        className="label-caps inline-block self-start rounded-sm border border-foret px-4 py-2 font-semibold text-foret transition-colors hover:bg-foret hover:text-parchemin disabled:opacity-60"
       >
         {pending ? 'Envoi…' : 'Je m’inscris'}
       </button>
 
       {state.error && (
-        <p role="alert" className="text-alerte">
+        <p role="alert" className="text-sm text-alerte">
           {state.error}
         </p>
       )}
@@ -116,64 +143,75 @@ function RegistrationForm({
 }
 
 /**
- * Renders nothing when no session is open to the public — so an event whose
- * permanences are internal (the club's range gardening, for instance) is
- * untouched by this cycle.
+ * Renders nothing when no session is open to the public and nothing has
+ * gone wrong — so an event whose permanences are internal (the club's range
+ * gardening, for instance) is untouched by this cycle. An outage while
+ * fetching is a distinct state (`unavailable`): it must not read as "there
+ * is nothing here", the same distinction Permanences.tsx draws for members.
  */
 export function PublicRegistration({
   sessions,
   eventSlug,
-  eventTitle,
+  unavailable = false,
 }: {
   sessions: PublicSession[]
   eventSlug: string
   eventTitle: string
+  unavailable?: boolean
 }) {
-  if (sessions.length === 0) return null
+  if (!unavailable && sessions.length === 0) return null
 
   return (
     <section className="mt-10" aria-labelledby="inscription">
       <h2 id="inscription" className="mt-0 mb-2 text-2xl">
         Inscription
       </h2>
-      <p className="mb-6 text-secondaire">
-        Archers d’autres compagnies : inscrivez-vous à une demi-journée.
-      </p>
 
-      <ul className="list-none space-y-4 pl-0 [&>li]:mb-0">
-        {sessions.map((session) => {
-          const full = session.placesRestantes <= 0
+      {unavailable ? (
+        <p className="text-secondaire">Les inscriptions sont momentanément indisponibles.</p>
+      ) : (
+        <>
+          <p className="mb-6 text-secondaire">
+            Archers d’autres compagnies : inscrivez-vous à une demi-journée.
+          </p>
 
-          return (
-            <li key={session.id} className="rounded-sm bg-parchemin-2 p-4">
-              <p className="font-semibold text-foret">
-                {formatSessionDate(session.sessionDate)} — {SLOT_LABELS[session.slot]}
-              </p>
+          <ul className="list-none space-y-4 pl-0 [&>li]:mb-0">
+            {sessions.map((session) => {
+              const full = session.placesRestantes <= 0
+              const dateHeadingId = `inscription-date-${session.id}`
 
-              {session.note && <p className="mt-1 text-secondaire">{session.note}</p>}
+              return (
+                <li key={session.id} className="rounded-sm bg-parchemin-2 p-4">
+                  <p id={dateHeadingId} className="font-semibold text-foret">
+                    {formatSessionDate(session.sessionDate)} — {SLOT_LABELS[session.slot]}
+                  </p>
 
-              <p className="mt-1 text-secondaire">
-                {full
-                  ? 'Complet'
-                  : `${session.placesRestantes} place${session.placesRestantes > 1 ? 's' : ''} restante${session.placesRestantes > 1 ? 's' : ''}`}
-              </p>
+                  {session.note && <p className="mt-1 text-secondaire">{session.note}</p>}
 
-              {!full && (
-                <RegistrationForm
-                  session={session}
-                  eventSlug={eventSlug}
-                  eventTitle={eventTitle}
-                />
-              )}
-            </li>
-          )
-        })}
-      </ul>
+                  <p className="mt-1 text-secondaire">
+                    {full
+                      ? 'Complet'
+                      : `${session.placesRestantes} place${session.placesRestantes > 1 ? 's' : ''} restante${session.placesRestantes > 1 ? 's' : ''}`}
+                  </p>
 
-      <p className="mt-4 text-secondaire">
-        Vos coordonnées servent uniquement à l’organisation de cet événement et
-        sont supprimées après celui-ci.
-      </p>
+                  {!full && (
+                    <RegistrationForm
+                      session={session}
+                      eventSlug={eventSlug}
+                      dateHeadingId={dateHeadingId}
+                    />
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+
+          <p className="mt-4 text-secondaire">
+            Vos coordonnées ne servent qu’à l’organisation de cet événement. Pour
+            les faire supprimer, écrivez-nous.
+          </p>
+        </>
+      )}
     </section>
   )
 }

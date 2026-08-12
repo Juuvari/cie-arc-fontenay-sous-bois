@@ -20,7 +20,9 @@ export type PublicSession = {
  * session. There is no filtering here and there must not be any: the
  * function's own WHERE carries `s.public_registration`.
  */
-export async function loadPublicSessions(eventId: string): Promise<PublicSession[]> {
+export async function loadPublicSessions(
+  eventId: string,
+): Promise<{ sessions: PublicSession[]; unavailable: boolean }> {
   const supabase = await createServerClient()
 
   const { data, error } = await supabase.rpc('list_public_sessions', {
@@ -28,18 +30,24 @@ export async function loadPublicSessions(eventId: string): Promise<PublicSession
   })
 
   if (error) {
-    // An outage must not offer a form that cannot work. Returning nothing
-    // hides the block, which is honest: we cannot say how many places are
-    // left, so we must not invite anyone to take one.
+    // An outage must read as "unavailable", not as "this event has no
+    // public session" — the latter is what an empty array otherwise means,
+    // and it is the costlier wrong answer: it tells a visiting archer the
+    // club takes no outside entries at all, same mistake loadRoster avoids
+    // in lib/rosters.ts. The block still must not offer a form that cannot
+    // work, so the form stays suppressed either way — only the heading and
+    // an explanatory sentence are shown during an outage.
     console.error(`loadPublicSessions failed for event "${eventId}":`, error)
-    return []
+    return { sessions: [], unavailable: true }
   }
 
-  return (data ?? []).map((row) => ({
+  const sessions = (data ?? []).map((row) => ({
     id: row.id,
     sessionDate: row.session_date,
     slot: row.slot as Slot,
     note: row.note,
     placesRestantes: row.places_restantes,
   }))
+
+  return { sessions, unavailable: false }
 }
