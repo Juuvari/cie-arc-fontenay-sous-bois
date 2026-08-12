@@ -647,7 +647,7 @@ export type Database = {
           p_phone: string
           p_session_id: string
         }
-        Returns: string
+        Returns: Json
       }
       reinstate_member: { Args: { target: string }; Returns: undefined }
       set_member_role: {

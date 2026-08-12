@@ -28,18 +28,48 @@ function serviceClient() {
   )
 }
 
+/**
+ * A crafted multipart POST can put a File where a text field belongs.
+ * `String(file)` is the non-empty literal `"[object File]"`, which would
+ * sail past every trim/length/honeypot check below as if it were real text.
+ * Anything that isn't already a string is treated as absent.
+ */
+function textField(formData: FormData, key: string): string {
+  const value = formData.get(key)
+  return typeof value === 'string' ? value : ''
+}
+
+/** What register_for_session's jsonb return actually contains. */
+type RegisterForSessionResponse = {
+  result: RegistrationResult
+  session_date: string | null
+  slot: Slot | null
+  event_title: string | null
+}
+
+const SLUG_SHAPE = /^[a-z0-9-]+$/
+
 export async function registerForSession(formData: FormData) {
-  // Honeypot: a hidden field only an automated submitter fills in. Report
-  // success so the bot does not learn it was caught — same stance as
-  // app/(public)/contacts/actions.ts.
-  if (String(formData.get('site') ?? '')) {
-    return { confirmed: 'Votre inscription est enregistrée.' }
+  // Honeypot: a hidden field only an automated submitter fills in.
+  //
+  // Unlike app/(public)/contacts/actions.ts's honeypot, this does NOT
+  // report fake success. Two reasons: a fake "confirmed" here is trivially
+  // distinguishable from a real one (no date, no email sentence), so it
+  // does not fool a bot worth the name — and worse, an aria-hidden,
+  // autocomplete="off" field is exactly the kind some password managers and
+  // assistive tools fill in anyway, which would tell a real archer they
+  // hold a place under a HARD capacity when they hold nothing. A soft,
+  // retryable error costs a bot nothing (it is caught by the fail-closed
+  // rate limiter on the next attempt) and gives a genuine false positive a
+  // signal instead of a lie.
+  if (textField(formData, 'site')) {
+    return { error: 'Une erreur est survenue. Réessayez.' }
   }
 
-  const sessionId = String(formData.get('sessionId') ?? '')
-  const slug = String(formData.get('slug') ?? '')
-  const sessionDate = String(formData.get('sessionDate') ?? '')
-  const slot = String(formData.get('slot') ?? '') as Slot
+  const sessionId = textField(formData, 'sessionId')
+  const slug = textField(formData, 'slug')
+  const formSessionDate = textField(formData, 'sessionDate')
+  const slot = textField(formData, 'slot') as Slot
 
   if (!sessionId) return { error: 'Demi-journée inconnue.' }
   if (slot !== 'matin' && slot !== 'apres_midi') {
@@ -47,11 +77,11 @@ export async function registerForSession(formData: FormData) {
   }
 
   const validated = validateRegistration({
-    firstName: String(formData.get('firstName') ?? ''),
-    lastName: String(formData.get('lastName') ?? ''),
-    email: String(formData.get('email') ?? ''),
-    phone: String(formData.get('phone') ?? ''),
-    club: String(formData.get('club') ?? ''),
+    firstName: textField(formData, 'firstName'),
+    lastName: textField(formData, 'lastName'),
+    email: textField(formData, 'email'),
+    phone: textField(formData, 'phone'),
+    club: textField(formData, 'club'),
   })
   if ('error' in validated) return { error: validated.error }
 
@@ -83,34 +113,61 @@ export async function registerForSession(formData: FormData) {
   })
 
   if (error) {
-    // Never log the email, the phone or the name.
-    console.error('register_for_session failed:', error.message)
+    // Never log the email, the phone or the name — and prefer the error
+    // code over .message, since a Postgres message can echo the offending
+    // value back (e.g. an invalid-input-syntax error quotes the bad UUID).
+    console.error('register_for_session failed:', error.code)
     return { error: "L'inscription a échoué. Réessayez plus tard." }
   }
 
-  const result = data as RegistrationResult
-  if (result !== 'ok') {
-    return { error: messageFor(result, sessionDate, slot) }
+  const response = data as RegisterForSessionResponse
+
+  if (response.result === 'ferme') {
+    // register_for_session deliberately returns no date/slot on this
+    // branch, so messageFor's 'ferme' case (which ignores both arguments)
+    // is passed the form's own copies — safe only because that branch
+    // never reads them.
+    return { error: messageFor('ferme', formSessionDate, slot) }
   }
 
-  const eventTitle = String(formData.get('eventTitle') ?? '')
+  if (response.result !== 'ok') {
+    // 'complet' | 'doublon': register_for_session already read the true
+    // row under its lock, so its date/slot are trusted over the client's.
+    return { error: messageFor(response.result, response.session_date!, response.slot!) }
+  }
+
+  const dbSessionDate = response.session_date!
+  const dbSlot = response.slot!
+  const dbEventTitle = response.event_title ?? ''
+
   const { ok } = await sendRegistrationEmail(
     validated.input.email,
     registrationEmail({
-      eventTitle,
-      sessionDate,
-      slot,
+      eventTitle: dbEventTitle,
+      sessionDate: dbSessionDate,
+      slot: dbSlot,
       firstName: validated.input.firstName,
     }),
   )
+
+  const base = messageFor('ok', dbSessionDate, dbSlot)
+  // Deliberately non-fatal: losing a real booking because a mailer hiccuped
+  // is worse than a missing email, so the registration stands either way.
+  // But the archer must not be told a courriel is coming when it is not —
+  // while Resend is on its sandbox sender, failure is the normal case, not
+  // the exception, so the on-screen text has to be the one thing they can
+  // rely on either way.
+  const confirmed = ok
+    ? `${base} Un courriel de confirmation vous a été envoyé.`
+    : `${base} Nous n'avons pas pu vous envoyer de courriel de confirmation : conservez cette page comme preuve d'inscription.`
+
   if (!ok) {
-    // Deliberately non-fatal. Losing a real booking because a mailer
-    // hiccuped is worse than a missing email, and the on-screen
-    // confirmation below already carries the date. While Resend is on its
-    // sandbox sender this will be the normal case, not the exception.
     console.error('registration confirmation email failed for a registration that succeeded')
   }
 
-  if (slug) revalidatePath(`/agenda/${slug}`)
-  return { confirmed: messageFor('ok', sessionDate, slot) }
+  // Never trust an arbitrary slug into a path: constrain its shape before
+  // it reaches revalidatePath.
+  if (slug && SLUG_SHAPE.test(slug)) revalidatePath(`/agenda/${slug}`)
+
+  return { confirmed }
 }

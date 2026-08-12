@@ -97,7 +97,16 @@ async function seed() {
 
 beforeAll(seed)
 
-/** Every registration goes through the function; nothing inserts directly. */
+/**
+ * Every registration goes through the function; nothing inserts directly.
+ *
+ * register_for_session now returns jsonb — { result, session_date, slot,
+ * event_title } — rather than bare text, so the action never has to trust
+ * its own possibly-stale copy of the session's date/slot/title. This
+ * helper unwraps `.result`, which is the only thing this file's existing
+ * assertions (`toBe('ok')` etc.) ever compared against; nothing below
+ * changes.
+ */
 async function register(sessionId: string, email: string, club = 'Compagnie de Vincennes') {
   const { data, error } = await serviceClient().rpc('register_for_session', {
     p_session_id: sessionId,
@@ -108,7 +117,7 @@ async function register(sessionId: string, email: string, club = 'Compagnie de V
     p_club: club,
   })
   if (error) throw error
-  return data as string
+  return (data as { result: string }).result
 }
 
 /**

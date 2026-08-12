@@ -108,6 +108,15 @@ grant select, insert on public.registration_rate_limit to service_role;
 -- together, both read 11 of 12, both insert, and thirteen people arrive for
 -- twelve targets. The row lock below is what makes the cap real, and it is
 -- why this is plpgsql rather than a policy.
+--
+-- Returns jsonb rather than bare text so the caller never has to trust its
+-- own copy of the session's date, slot and event title — which may be stale
+-- (a publisher can edit a session between page render and submit; with ISR
+-- a page can be stale for hours). Those three fields are read under the
+-- same row lock as the capacity check, so what this function hands back is
+-- the truth the write itself used. 'ferme' returns them as null: a stranger
+-- must not learn anything about a session id that doesn't exist or isn't
+-- open, including its date.
 create function public.register_for_session(
   p_session_id uuid,
   p_first_name text,
@@ -115,26 +124,35 @@ create function public.register_for_session(
   p_email      text,
   p_phone      text,
   p_club       text
-) returns text                    -- 'ok' | 'complet' | 'ferme' | 'doublon'
+) returns jsonb
+-- { "result": 'ok'|'complet'|'ferme'|'doublon',
+--   "session_date": 'YYYY-MM-DD'|null, "slot": 'matin'|'apres_midi'|null,
+--   "event_title": text|null }
 language plpgsql
 security definer
 set search_path = public, pg_catalog
 as $$
 declare
-  v_open     boolean;
-  v_capacity smallint;
-  v_taken    integer;
+  v_open         boolean;
+  v_capacity     smallint;
+  v_taken        integer;
+  v_session_date date;
+  v_slot         text;
+  v_event_title  text;
 begin
-  select public_registration, public_capacity
-    into v_open, v_capacity
-    from public.event_sessions
-   where id = p_session_id
-     for update;
+  select s.public_registration, s.public_capacity, s.session_date, s.slot, e.title
+    into v_open, v_capacity, v_session_date, v_slot, v_event_title
+    from public.event_sessions s
+    join public.events e on e.id = s.event_id
+   where s.id = p_session_id
+     for update of s;
 
   -- One answer for "no such session" and "not open to the public": a
   -- stranger must not be able to probe which session ids exist.
   if not found or not v_open then
-    return 'ferme';
+    return jsonb_build_object(
+      'result', 'ferme', 'session_date', null, 'slot', null, 'event_title', null
+    );
   end if;
 
   select count(*) into v_taken
@@ -142,18 +160,29 @@ begin
    where session_id = p_session_id;
 
   if v_taken >= v_capacity then
-    return 'complet';
+    return jsonb_build_object(
+      'result', 'complet',
+      'session_date', v_session_date, 'slot', v_slot, 'event_title', v_event_title
+    );
   end if;
 
   insert into public.session_registrations
     (session_id, first_name, last_name, email, phone, club)
   values (p_session_id, p_first_name, p_last_name, p_email, p_phone, p_club);
 
-  return 'ok';
+  return jsonb_build_object(
+    'result', 'ok',
+    'session_date', v_session_date, 'slot', v_slot, 'event_title', v_event_title
+  );
 exception
-  -- Turns the unique index into a message instead of a 500.
+  -- Turns the unique index into a message instead of a 500. Reached AFTER
+  -- v_session_date/v_slot/v_event_title are populated, since the select
+  -- above runs before the insert that can raise this.
   when unique_violation then
-    return 'doublon';
+    return jsonb_build_object(
+      'result', 'doublon',
+      'session_date', v_session_date, 'slot', v_slot, 'event_title', v_event_title
+    );
 end;
 $$;
 

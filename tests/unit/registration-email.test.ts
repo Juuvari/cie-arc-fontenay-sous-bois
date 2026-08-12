@@ -33,4 +33,12 @@ describe('registrationEmail', () => {
     const { text } = registrationEmail({ ...args, slot: 'apres_midi' })
     expect(text).toContain('Après-midi')
   })
+
+  it('never states a price, an hour or an address', () => {
+    // This module's own docblock invites the club to rewrite the wording;
+    // nothing else guards against a rewrite quietly inventing a detail
+    // nobody has confirmed. Spec: no price, no hour, no address.
+    const { subject, text } = registrationEmail(args)
+    expect(`${subject} ${text}`).not.toMatch(/\d{1,2}\s?h\b|€|\d{1,2}\s?(rue|avenue|allée)/i)
+  })
 })

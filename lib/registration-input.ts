@@ -47,22 +47,40 @@ export function validateRegistration(raw: {
   return { input }
 }
 
-/** The four answers register_for_session can give, in French. */
+/**
+ * The four answers register_for_session can give, in French.
+ *
+ * For 'ok' | 'complet' | 'doublon', sessionDate and slot must be the values
+ * register_for_session itself returned — read under its row lock, not a
+ * client-supplied copy that might be stale. 'ferme' never touches them, on
+ * purpose: register_for_session returns null for both on that branch, since
+ * a stranger must not learn anything about a session id that doesn't exist
+ * or isn't open, and this function must tolerate that null pair rather than
+ * require the caller to invent a placeholder.
+ *
+ * The confirmation-email sentence is NOT part of this function: whether the
+ * send actually succeeded is only known after register_for_session returns,
+ * so the caller appends it (or its failure counterpart) itself.
+ */
 export function messageFor(
   result: RegistrationResult,
   sessionDate: string,
   slot: Slot,
 ): string {
-  const when = `${formatSessionDate(sessionDate)}, ${SLOT_LABELS[slot].toLowerCase()}`
-
   switch (result) {
-    case 'ok':
-      return `Votre inscription est enregistrée pour le ${when} (${SLOT_LABELS[slot]}). Un courriel de confirmation vous a été envoyé.`
-    case 'complet':
+    case 'ok': {
+      const when = `${formatSessionDate(sessionDate)}, ${SLOT_LABELS[slot].toLowerCase()}`
+      return `Votre inscription est enregistrée pour le ${when} (${SLOT_LABELS[slot]}).`
+    }
+    case 'complet': {
+      const when = `${formatSessionDate(sessionDate)}, ${SLOT_LABELS[slot].toLowerCase()}`
       return `Cette demi-journée est complète (${when}).`
+    }
     case 'ferme':
       return "Les inscriptions ne sont pas ouvertes pour cette demi-journée."
-    case 'doublon':
+    case 'doublon': {
+      const when = `${formatSessionDate(sessionDate)}, ${SLOT_LABELS[slot].toLowerCase()}`
       return `Vous êtes déjà inscrit pour le ${when}.`
+    }
   }
 }

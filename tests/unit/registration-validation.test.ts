@@ -33,6 +33,18 @@ describe('validateRegistration', () => {
     expect('error' in result).toBe(true)
   })
 
+  // Boundary pair on a field other than `club`, since 300 characters alone
+  // does not pin down where the real limit (120) actually sits.
+  it('accepts a field exactly at the length limit', () => {
+    const result = validateRegistration({ ...good, firstName: 'x'.repeat(120) })
+    expect('input' in result).toBe(true)
+  })
+
+  it('refuses a field one character over the length limit', () => {
+    const result = validateRegistration({ ...good, firstName: 'x'.repeat(121) })
+    expect('error' in result).toBe(true)
+  })
+
   it('keeps a French phone number written with spaces', () => {
     const result = validateRegistration(good)
     expect('input' in result && result.input.phone).toBe('06 00 00 00 00')
@@ -46,7 +58,10 @@ describe('messageFor', () => {
   })
 
   it('says the half-day is full', () => {
-    expect(messageFor('complet', '2026-05-16', 'matin')).toContain('complète')
+    const message = messageFor('complet', '2026-05-16', 'matin')
+    expect(message).toContain('complète')
+    // A constant with no date would also pass a bare keyword check.
+    expect(message).toContain('samedi 16 mai 2026')
   })
 
   it('says registration is not open', () => {
@@ -54,6 +69,8 @@ describe('messageFor', () => {
   })
 
   it('says the person is already registered', () => {
-    expect(messageFor('doublon', '2026-05-16', 'matin')).toContain('déjà inscrit')
+    const message = messageFor('doublon', '2026-05-16', 'matin')
+    expect(message).toContain('déjà inscrit')
+    expect(message).toContain('samedi 16 mai 2026')
   })
 })
