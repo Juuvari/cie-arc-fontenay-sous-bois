@@ -62,6 +62,18 @@ export function validateRegistration(raw: {
  * send actually succeeded is only known after register_for_session returns,
  * so the caller appends it (or its failure counterpart) itself.
  */
+/**
+ * The 'ferme' answer, as its own export.
+ *
+ * register_for_session deliberately returns no date and no slot on that
+ * branch, so that "no such session" and "not open to the public" are
+ * indistinguishable to a stranger probing session ids. A caller therefore
+ * has nothing true to pass to messageFor, and passing the client's own
+ * copies would make the no-leak guarantee depend on this function
+ * continuing to ignore them. Use this constant instead.
+ */
+export const FERME_MESSAGE = "Les inscriptions ne sont pas ouvertes pour cette demi-journée."
+
 export function messageFor(
   result: RegistrationResult,
   sessionDate: string,
@@ -77,7 +89,7 @@ export function messageFor(
       return `Cette demi-journée est complète (${when}).`
     }
     case 'ferme':
-      return "Les inscriptions ne sont pas ouvertes pour cette demi-journée."
+      return FERME_MESSAGE
     case 'doublon': {
       const when = `${formatSessionDate(sessionDate)}, ${SLOT_LABELS[slot].toLowerCase()}`
       return `Vous êtes déjà inscrit pour le ${when}.`

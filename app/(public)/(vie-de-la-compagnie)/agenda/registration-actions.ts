@@ -5,7 +5,12 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@supabase/supabase-js'
 import { hashIp } from '@/lib/rate-limit'
 import { isRegistrationRateLimited } from '@/lib/registration-rate-limit'
-import { messageFor, validateRegistration, type RegistrationResult } from '@/lib/registration-input'
+import {
+  FERME_MESSAGE,
+  messageFor,
+  validateRegistration,
+  type RegistrationResult,
+} from '@/lib/registration-input'
 import { registrationEmail, sendRegistrationEmail } from '@/lib/registration-email'
 import type { Slot } from '@/lib/sessions'
 
@@ -68,7 +73,6 @@ export async function registerForSession(formData: FormData) {
 
   const sessionId = textField(formData, 'sessionId')
   const slug = textField(formData, 'slug')
-  const formSessionDate = textField(formData, 'sessionDate')
   const slot = textField(formData, 'slot') as Slot
 
   if (!sessionId) return { error: 'Demi-journée inconnue.' }
@@ -123,11 +127,12 @@ export async function registerForSession(formData: FormData) {
   const response = data as RegisterForSessionResponse
 
   if (response.result === 'ferme') {
-    // register_for_session deliberately returns no date/slot on this
-    // branch, so messageFor's 'ferme' case (which ignores both arguments)
-    // is passed the form's own copies — safe only because that branch
-    // never reads them.
-    return { error: messageFor('ferme', formSessionDate, slot) }
+    // A dedicated constant, not messageFor with the form's own copies:
+    // register_for_session returns no date or slot here on purpose, so that
+    // "no such session" and "not open" stay indistinguishable. Passing the
+    // client's values would make that guarantee depend on messageFor
+    // continuing to ignore them, which nothing enforces.
+    return { error: FERME_MESSAGE }
   }
 
   if (response.result !== 'ok') {
