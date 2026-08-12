@@ -156,7 +156,6 @@ export function PublicRegistration({
 }: {
   sessions: PublicSession[]
   eventSlug: string
-  eventTitle: string
   unavailable?: boolean
 }) {
   if (!unavailable && sessions.length === 0) return null

@@ -60,7 +60,6 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
       <PublicRegistration
         sessions={publicSessionsResult.sessions}
         eventSlug={event.slug}
-        eventTitle={event.title}
         unavailable={publicSessionsResult.unavailable}
       />
     </article>

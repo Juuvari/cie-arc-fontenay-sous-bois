@@ -19,7 +19,6 @@ function render(sessions: PublicSession[], unavailable = false) {
     <PublicRegistration
       sessions={sessions}
       eventSlug="prix-general"
-      eventTitle="Prix général"
       unavailable={unavailable}
     />,
   )
