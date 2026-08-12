@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RosterEditor } from '@/components/admin/RosterEditor'
+import type { Registrant } from '@/components/admin/RegistrantList'
 import type { RosterSession } from '@/lib/rosters'
 
 const EVENT_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const EVENT_SLUG = 'prix-general'
 const SIGNED_UP = '11111111-1111-1111-1111-111111111111'
 const AVAILABLE = '22222222-2222-2222-2222-222222222222'
+const REGISTRANT_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
 
 function session(overrides: Partial<RosterSession> = {}): RosterSession {
   return {
@@ -17,11 +19,18 @@ function session(overrides: Partial<RosterSession> = {}): RosterSession {
     note: '',
     memberIds: [SIGNED_UP],
     memberNames: ['Membre Inscrit'],
+    publicRegistration: false,
+    publicCapacity: 0,
+    registrationCount: 0,
     ...overrides,
   }
 }
 
-function render(sessions: RosterSession[], unavailable = false) {
+function render(
+  sessions: RosterSession[],
+  unavailable = false,
+  registrants: Record<string, Registrant[]> = {},
+) {
   return renderToStaticMarkup(
     <RosterEditor
       eventId={EVENT_ID}
@@ -30,6 +39,7 @@ function render(sessions: RosterSession[], unavailable = false) {
       sessions={sessions}
       unavailable={unavailable}
       members={[{ id: AVAILABLE, displayName: 'Membre Disponible' }]}
+      registrants={registrants}
     />,
   )
 }
@@ -101,5 +111,30 @@ describe('RosterEditor', () => {
   it('shows the real count when available', () => {
     const html = render([session()])
     expect(html).toContain('1 demi-journée')
+  })
+
+  it('names the public-registration fields the updateSession action reads, by exact name', () => {
+    const html = render([session()])
+    expect(html).toContain('name="publicRegistration"')
+    expect(html).toContain('name="publicCapacity"')
+  })
+
+  it('names the hidden field the deleteRegistration action reads, for a public session with a registrant', () => {
+    const registrant: Registrant = {
+      id: REGISTRANT_ID,
+      firstName: 'Alex',
+      lastName: 'Martin',
+      email: 'alex.martin@example.com',
+      phone: '0600000000',
+      club: 'Club Voisin',
+      createdAt: '2026-05-01T10:00:00.000Z',
+    }
+    const html = render(
+      [session({ publicRegistration: true, publicCapacity: 5, registrationCount: 1 })],
+      false,
+      { [session().id]: [registrant] },
+    )
+    expect(html).toContain('name="registrationId"')
+    expect(html).toContain(`value="${REGISTRANT_ID}"`)
   })
 })

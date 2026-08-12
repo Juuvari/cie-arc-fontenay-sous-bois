@@ -66,6 +66,14 @@ export function Permanences({
                     {short && (
                       <p className="label-caps mt-1 text-sauge">Il manque du monde</p>
                     )}
+
+                    {session.publicRegistration && (
+                      <p className="mt-1 text-secondaire">
+                        {session.registrationCount} archer
+                        {session.registrationCount > 1 ? 's' : ''} inscrit
+                        {session.registrationCount > 1 ? 's' : ''}
+                      </p>
+                    )}
                   </div>
 
                   <form

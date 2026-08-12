@@ -15,6 +15,9 @@ function session(overrides: Partial<RosterSession> = {}): RosterSession {
     note: '',
     memberIds: [],
     memberNames: [],
+    publicRegistration: false,
+    publicCapacity: 0,
+    registrationCount: 0,
     ...overrides,
   }
 }
@@ -171,6 +174,24 @@ describe('Permanences', () => {
       />,
     )
     expect(html).toContain('accueil à partir de 9h')
+  })
+
+  it('says nothing about external registration on a members-only session', () => {
+    const html = renderToStaticMarkup(
+      <Permanences sessions={[session()]} viewerId={VIEWER} eventSlug="prix-general" />,
+    )
+    expect(html).not.toContain('archer')
+  })
+
+  it('shows a count, and no detail, when the session is open to the public', () => {
+    const html = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: true, publicCapacity: 12, registrationCount: 3 })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    expect(html).toContain('3 archers inscrits')
   })
 
   it('uses no brass label on the parchment-2 surface', () => {

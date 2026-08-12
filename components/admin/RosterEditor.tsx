@@ -10,6 +10,7 @@ import {
   removeMemberFromSession,
   updateSession,
 } from '@/app/admin/agenda/permanences-actions'
+import { RegistrantList, type Registrant } from '@/components/admin/RegistrantList'
 
 type FormState = { error?: string | null }
 
@@ -163,11 +164,13 @@ function SessionCard({
   eventId,
   eventSlug,
   members,
+  registrants,
 }: {
   session: RosterSession
   eventId: string
   eventSlug: string
   members: { id: string; displayName: string }[]
+  registrants: Registrant[]
 }) {
   const [updateState, updateFormAction, updatePending] = useActionState<FormState, FormData>(
     async (_prev, formData) => {
@@ -220,6 +223,24 @@ function SessionCard({
             className="mt-1 w-full rounded-sm border p-2"
           />
         </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="publicRegistration"
+            defaultChecked={session.publicRegistration}
+          />
+          <span className="label-caps text-foret">Ouvert au public</span>
+        </label>
+        <label className="block">
+          <span className="label-caps block text-foret">Places</span>
+          <input
+            type="number"
+            name="publicCapacity"
+            min={0}
+            defaultValue={session.publicCapacity}
+            className="mt-1 w-20 rounded-sm border p-2"
+          />
+        </label>
         <button
           type="submit"
           disabled={updatePending}
@@ -229,6 +250,19 @@ function SessionCard({
         </button>
       </form>
       {updateState.error && <p role="alert" className="mt-1 text-alerte">{updateState.error}</p>}
+
+      <p className="mt-2 text-secondaire">
+        Ouvrir au public rend la note de cette demi-journée visible par tout le monde.
+      </p>
+
+      {session.publicRegistration && (
+        <>
+          <p className="mt-3 label-caps text-foret">
+            Inscriptions externes — {session.registrationCount}/{session.publicCapacity}
+          </p>
+          <RegistrantList registrants={registrants} eventId={eventId} eventSlug={eventSlug} />
+        </>
+      )}
 
       <p className="mt-3 label-caps text-foret">
         Inscrits — {session.memberIds.length}/{session.target}
@@ -307,6 +341,7 @@ export function RosterEditor({
   sessions,
   unavailable,
   members,
+  registrants,
 }: {
   eventId: string
   eventSlug: string
@@ -314,6 +349,7 @@ export function RosterEditor({
   sessions: RosterSession[]
   unavailable: boolean
   members: { id: string; displayName: string }[]
+  registrants: Record<string, Registrant[]>
 }) {
   return (
     <>
@@ -348,6 +384,7 @@ export function RosterEditor({
             eventId={eventId}
             eventSlug={eventSlug}
             members={members}
+            registrants={registrants[session.id] ?? []}
           />
         ))}
       </ul>

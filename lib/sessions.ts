@@ -173,6 +173,21 @@ export function parseTarget(raw: FormDataEntryValue | null): number {
   return str === '' ? 1 : Number(str)
 }
 
+/**
+ * Like parseTarget, but an absent or blank field means 0.
+ *
+ * A blank "Personnes" box means "I did not answer", and 1 is the safe
+ * reading. A blank "Places" box means "no public places", and defaulting it
+ * to 1 would open a session to the public by accident. Whitespace is
+ * trimmed for the same reason parseTarget trims it: Number(' ') is 0, which
+ * would be right here by luck rather than intent.
+ */
+export function parsePlaces(raw: FormDataEntryValue | null): number {
+  if (raw === null) return 0
+  const str = String(raw).trim()
+  return str === '' ? 0 : Number(str)
+}
+
 const DATE_FORMAT = new Intl.DateTimeFormat('fr-FR', {
   weekday: 'long',
   day: 'numeric',
