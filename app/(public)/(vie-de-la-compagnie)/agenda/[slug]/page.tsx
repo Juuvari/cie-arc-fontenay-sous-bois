@@ -4,6 +4,8 @@ import { loadRoster } from '@/lib/rosters'
 import { formatParisWhen } from '@/lib/paris-time'
 import { renderTipTap } from '@/lib/tiptap/render'
 import { Permanences } from '@/components/agenda/Permanences'
+import { loadPublicSessions } from '@/lib/public-sessions'
+import { PublicRegistration } from '@/components/agenda/PublicRegistration'
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -29,6 +31,10 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
   // visibility check on this path and there must not be one.
   const { sessions, viewerId, unavailable } = await loadRoster(event.id)
 
+  // Called for everyone, including anonymous visitors: execute on
+  // list_public_sessions is granted to anon, and it returns only counts.
+  const publicSessions = await loadPublicSessions(event.id)
+
   return (
     <article className="prose-club mx-auto max-w-2xl py-8">
       <span className="label-caps block text-secondaire">{event.categoryLabel}</span>
@@ -46,6 +52,12 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
         viewerId={viewerId}
         eventSlug={event.slug}
         unavailable={unavailable}
+      />
+
+      <PublicRegistration
+        sessions={publicSessions}
+        eventSlug={event.slug}
+        eventTitle={event.title}
       />
     </article>
   )
