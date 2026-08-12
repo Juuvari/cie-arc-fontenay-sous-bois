@@ -168,4 +168,54 @@ test.describe.serial('permanences roster', () => {
 
     await expect(page.getByRole('heading', { name: 'Permanences' })).toHaveCount(0)
   })
+
+  test('a non-publisher reaching the admin permanences screen receives no registrant data', async ({
+    page,
+  }) => {
+    // The guarantee this proves is `and public.is_publisher()` inside
+    // list_session_registrations (0011_external_registration.sql) — the
+    // admin layout's "Accès réservé" gate (app/admin/layout.tsx) hides the
+    // page's markup for a non-publisher, but layout and page render in
+    // parallel in the App Router, so the page's own RPC calls still run.
+    // If the RPC's own gate were ever weakened — the WHERE clause dropped,
+    // or the function re-granted to `authenticated` at large — this is the
+    // test that would catch a visiting archer's contact details leaking
+    // into a non-publisher's response body, independent of whatever the
+    // layout happens to render.
+    const REGISTRANT_EMAIL = `permanences-registrant-${STAMP}@example.test`
+    const REGISTRANT_NAME = `Visiteuse Externe ${STAMP}`
+
+    const { error: openError } = await admin
+      .from('event_sessions')
+      .update({ public_registration: true, public_capacity: 5 })
+      .eq('id', sessionId)
+    if (openError) throw openError
+
+    const { error: registerError } = await admin.rpc('register_for_session', {
+      p_session_id: sessionId,
+      p_first_name: REGISTRANT_NAME,
+      p_last_name: 'Test',
+      p_email: REGISTRANT_EMAIL,
+      p_phone: '0600000000',
+      p_club: 'Club Externe',
+    })
+    if (registerError) throw registerError
+
+    try {
+      await signIn(page, MEMBER_EMAIL)
+      const body = await (await page.request.get(`/admin/agenda/${eventId}/permanences`)).text()
+      expect(body).not.toContain(REGISTRANT_EMAIL)
+      expect(body).not.toContain(REGISTRANT_NAME)
+      // Confirms the request actually reached the gated layout rather than
+      // 404ing or redirecting somewhere that trivially contains no PII.
+      expect(body).toContain('Accès réservé')
+    } finally {
+      await admin
+        .from('event_sessions')
+        .update({ public_registration: false, public_capacity: 0 })
+        .eq('id', sessionId)
+      // session_registrations cascades from event_sessions and is cleared
+      // by test.afterAll deleting the event; nothing more to undo here.
+    }
+  })
 })

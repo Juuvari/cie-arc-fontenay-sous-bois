@@ -29,12 +29,18 @@ export default async function RosterPage({ params }: { params: Promise<{ id: str
     supabase.rpc('list_directory'),
   ])
 
-  // Only the open sessions: a members-only permanence has no registrants and
-  // asking for them would be a round-trip per gardening session.
-  const openSessions = sessions.filter((session) => session.publicRegistration)
+  // Open sessions, plus any closed session that still carries registrations
+  // from before it was closed: un-ticking "Ouvert au public" must not strand
+  // real people invisibly — the board still needs their names, emails and
+  // phones to warn them, and still needs to be able to cancel them. A
+  // gardening roster (never open, never registered) costs zero extra
+  // round-trips either way.
+  const sessionsNeedingRegistrants = sessions.filter(
+    (session) => session.publicRegistration || session.registrationCount > 0,
+  )
 
   const registrantEntries = await Promise.all(
-    openSessions.map(async (session) => {
+    sessionsNeedingRegistrants.map(async (session) => {
       const { data, error } = await supabase.rpc('list_session_registrations', {
         p_session_id: session.id,
       })

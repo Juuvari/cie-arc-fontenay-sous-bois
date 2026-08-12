@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react'
 import { deleteRegistration } from '@/app/admin/agenda/permanences-actions'
+import { formatParisDate } from '@/lib/paris-time'
 
 export type Registrant = {
   id: string
@@ -38,7 +39,7 @@ function RemoveRegistrantForm({
         type="submit"
         disabled={pending}
         aria-label={`Retirer ${registrant.firstName} ${registrant.lastName}`}
-        className="text-sauge"
+        className="text-sauge disabled:opacity-60"
       >
         ×
       </button>
@@ -69,7 +70,14 @@ export function RegistrantList({
       {registrants.map((registrant) => (
         <li key={registrant.id}>
           {registrant.firstName} {registrant.lastName} — {registrant.club} —{' '}
-          {registrant.email} — {registrant.phone}{' '}
+          {registrant.email} — {registrant.phone}
+          {/* createdAt is a genuine instant (when the form was submitted),
+              not a session date — lib/paris-time.ts, not lib/sessions.ts.
+              Shown because list order alone stops conveying "who registered
+              first" once the board has scrolled past the top of a long
+              list. */}
+          {' — inscription du '}
+          {formatParisDate(new Date(registrant.createdAt))}{' '}
           <RemoveRegistrantForm
             registrant={registrant}
             eventId={eventId}

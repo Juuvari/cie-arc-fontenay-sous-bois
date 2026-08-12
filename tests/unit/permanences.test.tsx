@@ -183,7 +183,13 @@ describe('Permanences', () => {
     expect(html).not.toContain('archer')
   })
 
-  it('shows a count, and no detail, when the session is open to the public', () => {
+  it('shows the count line, worded in French, when the session is open to the public', () => {
+    // "No detail" beyond the count is not something this component could
+    // fail to prove either way — RosterSession carries no registrant name,
+    // email or phone for it to leak, only the aggregate registrationCount.
+    // The property that actually matters — the count line's presence
+    // tracks publicRegistration, not just some wording that happens to
+    // exist right now — is covered separately below.
     const html = renderToStaticMarkup(
       <Permanences
         sessions={[session({ publicRegistration: true, publicCapacity: 12, registrationCount: 3 })]}
@@ -192,6 +198,38 @@ describe('Permanences', () => {
       />,
     )
     expect(html).toContain('3 archers inscrits')
+  })
+
+  it('the count line appears only because publicRegistration is true, not merely because the wording matches', () => {
+    // A bare `not.toContain('archer')` (as above) would still pass if a
+    // future edit renamed the line to "N personnes inscrites" while
+    // accidentally dropping the publicRegistration gate — the word
+    // "archer" just wouldn't be there for an unrelated reason. Comparing
+    // two renders that differ ONLY in publicRegistration, with the same
+    // registrationCount, is what actually pins the gate: whatever the
+    // count line says, it must appear when open and disappear when closed.
+    const registrationCount = 3
+    const open = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: true, publicCapacity: 12, registrationCount })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    const closed = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: false, publicCapacity: 12, registrationCount })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    // Matched against "N archer", not the bare digit — registrationCount=3
+    // also appears inside unrelated Tailwind classes like "mt-3", so a bare
+    // `toContain('3')` would pass or fail for reasons that have nothing to
+    // do with the gate.
+    expect(open).not.toBe(closed)
+    expect(open).toContain(`${registrationCount} archer`)
+    expect(closed).not.toContain(`${registrationCount} archer`)
   })
 
   it('uses no brass label on the parchment-2 surface', () => {

@@ -255,11 +255,22 @@ function SessionCard({
         Ouvrir au public rend la note de cette demi-journée visible par tout le monde.
       </p>
 
-      {session.publicRegistration && (
+      {(session.publicRegistration || session.registrationCount > 0) && (
         <>
           <p className="mt-3 label-caps text-foret">
             Inscriptions externes — {session.registrationCount}/{session.publicCapacity}
           </p>
+          {!session.publicRegistration && (
+            // Un-ticking the box does not remove existing registrants — the
+            // board still needs to see and, if necessary, cancel them. This
+            // line is what keeps that state legible instead of silently
+            // hidden, since the checkbox above now reads unchecked.
+            <p className="mt-1 text-secondaire">
+              Cette demi-journée est fermée, mais {session.registrationCount} inscription
+              {session.registrationCount > 1 ? 's' : ''} subsiste
+              {session.registrationCount > 1 ? 'nt' : ''}.
+            </p>
+          )}
           <RegistrantList registrants={registrants} eventId={eventId} eventSlug={eventSlug} />
         </>
       )}
