@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createServerClient } from '@/lib/supabase/server'
+import type { TablesUpdate } from '@/lib/supabase/types'
 import {
   countSessions,
   generateSessions,
@@ -246,6 +247,102 @@ export async function deleteRegistration(formData: FormData) {
   // whether a registration id exists.
   if (data !== true) {
     return { error: 'Suppression impossible.' }
+  }
+
+  revalidateRoster(eventId, slug)
+  return { error: null }
+}
+
+/**
+ * Apply one set of settings to many half-days at once.
+ *
+ * Thirty half-days for the prix général meant thirty saves. This is one
+ * round trip.
+ *
+ * Only the settings whose `appliquer` box is ticked become columns in the
+ * patch. An unticked setting is not written as a default — it never appears
+ * in the UPDATE at all, so a half-day the publisher tuned by hand keeps its
+ * note and its numbers.
+ *
+ * No is_publisher() check, as everywhere else in this file: the write policy
+ * on event_sessions is the gate.
+ */
+export async function updateSessions(formData: FormData) {
+  const supabase = await createServerClient()
+
+  const eventId = String(formData.get('eventId') ?? '')
+  const slug = String(formData.get('slug') ?? '')
+  const sessionIds = formData
+    .getAll('sessionIds')
+    .map((value) => String(value))
+    .filter(Boolean)
+
+  if (!eventId) return { error: 'Événement inconnu.' }
+  if (sessionIds.length === 0) return { error: 'Cochez au moins une demi-journée.' }
+
+  // The screen cannot produce more ids than the event has half-days; a
+  // hand-crafted request can. Same bound and same reasoning as
+  // generateRoster's.
+  if (sessionIds.length > MAX_GENERATED_SESSIONS) {
+    return { error: 'Trop de demi-journées sélectionnées.' }
+  }
+
+  const patch: TablesUpdate<'event_sessions'> = {}
+
+  if (formData.get('applyTarget') === 'on') {
+    const target = parseTarget(formData.get('target'))
+    if (!Number.isInteger(target) || target < 0) {
+      return { error: 'Le nombre de personnes doit être un entier positif.' }
+    }
+    patch.target = target
+  }
+
+  if (formData.get('applyNote') === 'on') {
+    patch.note = String(formData.get('note') ?? '').trim()
+  }
+
+  if (formData.get('applyPublicRegistration') === 'on') {
+    // Ticked `appliquer` with the box itself unticked closes every selected
+    // half-day. That is deliberate, and it is why each setting carries its
+    // own checkbox: otherwise an unticked box cannot be told apart from
+    // "leave this alone". Closing does not delete registrations — cycle 6
+    // keeps them visible under "fermée, mais N inscription(s) subsiste(nt)".
+    patch.public_registration = formData.get('publicRegistration') === 'on'
+  }
+
+  if (formData.get('applyPublicCapacity') === 'on') {
+    const places = parsePlaces(formData.get('publicCapacity'))
+    if (!Number.isInteger(places) || places < 0) {
+      return { error: 'Le nombre de places doit être un entier positif.' }
+    }
+    patch.public_capacity = places
+  }
+
+  if (Object.keys(patch).length === 0) {
+    return { error: 'Cochez au moins un réglage à appliquer.' }
+  }
+
+  const { data, error } = await supabase
+    .from('event_sessions')
+    .update(patch)
+    .in('id', sessionIds)
+    // A publisher may edit any session, so without this a crafted request
+    // could reach half-days belonging to another event. Not a privilege
+    // escalation — the caller is already a publisher — but an action's
+    // blast radius should match the screen it came from.
+    .eq('event_id', eventId)
+    .select('id')
+
+  if (error) {
+    console.error('updateSessions failed:', error.code)
+    return { error: 'Modification impossible.' }
+  }
+
+  // An UPDATE that matches nothing succeeds with no error. Reporting that
+  // as success is how cycle 6 nearly shipped a cancellation button that
+  // appeared to work and did nothing.
+  if ((data ?? []).length === 0) {
+    return { error: 'Aucune demi-journée modifiée.' }
   }
 
   revalidateRoster(eventId, slug)

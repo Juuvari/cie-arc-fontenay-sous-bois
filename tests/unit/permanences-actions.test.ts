@@ -4,11 +4,24 @@ const revalidatePath = vi.fn()
 vi.mock('next/cache', () => ({ revalidatePath }))
 
 const rpc = vi.fn()
+
+// The mutation chain, in the order the action calls it:
+//   from('event_sessions').update(patch).in('id', ids).eq('event_id', id).select('id')
+// Filters first, `.select()` last — that is the documented order for a
+// mutation that returns its rows, and the order the action must use.
+const selectFn = vi.fn()
+const eqFn = vi.fn(() => ({ select: selectFn }))
+const inFn = vi.fn(() => ({ eq: eqFn }))
+const updateFn = vi.fn(() => ({ in: inFn }))
+const from = vi.fn(() => ({ update: updateFn }))
+
 vi.mock('@/lib/supabase/server', () => ({
-  createServerClient: vi.fn(async () => ({ rpc })),
+  createServerClient: vi.fn(async () => ({ rpc, from })),
 }))
 
-const { deleteRegistration } = await import('@/app/admin/agenda/permanences-actions')
+const { deleteRegistration, updateSessions } = await import(
+  '@/app/admin/agenda/permanences-actions'
+)
 
 function formDataFor(fields: Record<string, string>) {
   const formData = new FormData()
@@ -69,5 +82,135 @@ describe('deleteRegistration', () => {
     expect(result).toEqual({ error: 'Suppression impossible.' })
     expect(revalidatePath).not.toHaveBeenCalled()
     errorSpy.mockRestore()
+  })
+})
+
+const EVENT = '22222222-2222-2222-2222-222222222222'
+const SESSION_A = '33333333-3333-3333-3333-333333333333'
+const SESSION_B = '44444444-4444-4444-4444-444444444444'
+
+/** FormData with repeated sessionIds, as the real form submits them. */
+function bulkFormData(
+  fields: Record<string, string>,
+  sessionIds: string[] = [SESSION_A, SESSION_B],
+) {
+  const formData = new FormData()
+  formData.set('eventId', EVENT)
+  formData.set('slug', 'prix-general')
+  for (const id of sessionIds) formData.append('sessionIds', id)
+  for (const [key, value] of Object.entries(fields)) formData.set(key, value)
+  return formData
+}
+
+describe('updateSessions', () => {
+  beforeEach(() => {
+    selectFn.mockReset()
+    eqFn.mockClear()
+    inFn.mockClear()
+    updateFn.mockClear()
+    from.mockClear()
+    revalidatePath.mockClear()
+    // Default: the update matched both rows.
+    selectFn.mockResolvedValue({ data: [{ id: SESSION_A }, { id: SESSION_B }], error: null })
+  })
+
+  it('refuses when no half-day is ticked, before touching the database', async () => {
+    const result = await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }, []))
+    expect(result).toEqual({ error: 'Cochez au moins une demi-journée.' })
+    expect(from).not.toHaveBeenCalled()
+  })
+
+  it('refuses when no setting is ticked, before touching the database', async () => {
+    const result = await updateSessions(bulkFormData({ target: '2', note: 'x' }))
+    expect(result).toEqual({ error: 'Cochez au moins un réglage à appliquer.' })
+    expect(from).not.toHaveBeenCalled()
+  })
+
+  it('writes ONLY the ticked setting — the others are absent from the patch', async () => {
+    // The assertion the whole feature rests on. `note`, `public_registration`
+    // and `public_capacity` must not appear at all: present-with-a-default
+    // would silently blank a note on every ticked day.
+    await updateSessions(
+      bulkFormData({ applyPublicCapacity: 'on', publicCapacity: '12', target: '9', note: 'x' }),
+    )
+    expect(updateFn).toHaveBeenCalledTimes(1)
+    expect(updateFn).toHaveBeenCalledWith({ public_capacity: 12 })
+  })
+
+  it('writes every ticked setting when all four are ticked', async () => {
+    await updateSessions(
+      bulkFormData({
+        applyTarget: 'on',
+        target: '2',
+        applyNote: 'on',
+        note: '  accueil au pas de tir  ',
+        applyPublicRegistration: 'on',
+        publicRegistration: 'on',
+        applyPublicCapacity: 'on',
+        publicCapacity: '12',
+      }),
+    )
+    expect(updateFn).toHaveBeenCalledWith({
+      target: 2,
+      note: 'accueil au pas de tir',
+      public_registration: true,
+      public_capacity: 12,
+    })
+  })
+
+  it('closes every ticked half-day when the apply box is ticked and the value is not', async () => {
+    // The case the per-setting checkboxes exist for: without them an
+    // unticked box is ambiguous between "close them" and "don't touch".
+    await updateSessions(bulkFormData({ applyPublicRegistration: 'on' }))
+    expect(updateFn).toHaveBeenCalledWith({ public_registration: false })
+  })
+
+  it('scopes the write to the ticked ids AND to this event', async () => {
+    await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }))
+    expect(inFn).toHaveBeenCalledWith('id', [SESSION_A, SESSION_B])
+    expect(eqFn).toHaveBeenCalledWith('event_id', EVENT)
+  })
+
+  it('reports when the update matched no rows rather than claiming success', async () => {
+    // An UPDATE matching nothing succeeds with no error — a non-publisher,
+    // whom RLS silently gives zero rows, or ids from another event. Cycle 6
+    // shipped a cancel button with exactly this shape and it appeared to
+    // work while doing nothing.
+    selectFn.mockResolvedValue({ data: [], error: null })
+    const result = await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }))
+    expect(result).toEqual({ error: 'Aucune demi-journée modifiée.' })
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('keeps parseTarget and parsePlaces asymmetric through the bulk path', async () => {
+    // A blank "personnes" means "I did not answer" → 1. A blank "places"
+    // means "no public places" → 0. Defaulting places to 1 would open a
+    // half-day to the public by accident.
+    await updateSessions(bulkFormData({ applyTarget: 'on', target: '' }))
+    expect(updateFn).toHaveBeenCalledWith({ target: 1 })
+
+    updateFn.mockClear()
+    await updateSessions(bulkFormData({ applyPublicCapacity: 'on', publicCapacity: '' }))
+    expect(updateFn).toHaveBeenCalledWith({ public_capacity: 0 })
+  })
+
+  it('refuses a negative number of people', async () => {
+    const result = await updateSessions(bulkFormData({ applyTarget: 'on', target: '-1' }))
+    expect(result).toEqual({ error: 'Le nombre de personnes doit être un entier positif.' })
+    expect(from).not.toHaveBeenCalled()
+  })
+
+  it('refuses a negative number of places', async () => {
+    const result = await updateSessions(
+      bulkFormData({ applyPublicCapacity: 'on', publicCapacity: '-1' }),
+    )
+    expect(result).toEqual({ error: 'Le nombre de places doit être un entier positif.' })
+    expect(from).not.toHaveBeenCalled()
+  })
+
+  it('revalidates both the admin screen and the public page on success', async () => {
+    await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }))
+    expect(revalidatePath).toHaveBeenCalledWith(`/admin/agenda/${EVENT}/permanences`)
+    expect(revalidatePath).toHaveBeenCalledWith('/agenda/prix-general')
   })
 })
