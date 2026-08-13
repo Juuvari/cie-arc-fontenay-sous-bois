@@ -5,15 +5,22 @@ vi.mock('next/cache', () => ({ revalidatePath }))
 
 const rpc = vi.fn()
 
-// The mutation chain, in the order the action calls it:
-//   from('event_sessions').update(patch).in('id', ids).eq('event_id', id).select('id')
-// Filters first, `.select()` last — that is the documented order for a
-// mutation that returns its rows, and the order the action must use.
-const selectFn = vi.fn()
-const eqFn = vi.fn(() => ({ select: selectFn }))
-const inFn = vi.fn(() => ({ eq: eqFn }))
-const updateFn = vi.fn(() => ({ in: inFn }))
-const from = vi.fn(() => ({ update: updateFn }))
+// A single self-returning builder rather than a five-link chain of
+// differently-shaped objects. `.update(patch).in(...).eq(...)` and
+// `.update(patch).eq(...).in(...)` produce the identical PATCH — PostgREST
+// filters commute — so the mock must accept either order too. A chain that
+// only exposes the next real method (the shape the brief originally used)
+// makes ordering load-bearing for the *mock*, not for the code: deleting a
+// filter throws a TypeError deep in an unrelated assertion instead of
+// failing the one assertion that actually names that filter. `select` is
+// the terminal call and is the only one with a resolved value.
+const chain = {
+  update: vi.fn(() => chain),
+  in: vi.fn(() => chain),
+  eq: vi.fn(() => chain),
+  select: vi.fn(),
+}
+const from = vi.fn(() => chain)
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: vi.fn(async () => ({ rpc, from })),
@@ -104,19 +111,40 @@ function bulkFormData(
 
 describe('updateSessions', () => {
   beforeEach(() => {
-    selectFn.mockReset()
-    eqFn.mockClear()
-    inFn.mockClear()
-    updateFn.mockClear()
+    chain.select.mockReset()
+    chain.eq.mockClear()
+    chain.in.mockClear()
+    chain.update.mockClear()
     from.mockClear()
     revalidatePath.mockClear()
     // Default: the update matched both rows.
-    selectFn.mockResolvedValue({ data: [{ id: SESSION_A }, { id: SESSION_B }], error: null })
+    chain.select.mockResolvedValue({ data: [{ id: SESSION_A }, { id: SESSION_B }], error: null })
+  })
+
+  it('refuses when no event id is present, before touching the database', async () => {
+    const formData = bulkFormData({ applyTarget: 'on', target: '2' })
+    formData.set('eventId', '')
+    const result = await updateSessions(formData)
+    expect(result).toEqual({ error: 'Événement inconnu.' })
+    expect(from).not.toHaveBeenCalled()
   })
 
   it('refuses when no half-day is ticked, before touching the database', async () => {
     const result = await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }, []))
     expect(result).toEqual({ error: 'Cochez au moins une demi-journée.' })
+    expect(from).not.toHaveBeenCalled()
+  })
+
+  it('refuses more session ids than a bulk apply could legitimately carry', async () => {
+    // A hand-crafted request, not the screen: the screen never selects more
+    // than the event's own half-days. 201 ids is one past
+    // MAX_BULK_UPDATE_SESSIONS (200) — a fresh bound for this action, not
+    // the 5000 that guards generateRoster's date-range expansion.
+    const tooMany = Array.from({ length: 201 }, (_, i) => `session-${i}`)
+    const result = await updateSessions(
+      bulkFormData({ applyTarget: 'on', target: '2' }, tooMany),
+    )
+    expect(result).toEqual({ error: 'Trop de demi-journées sélectionnées.' })
     expect(from).not.toHaveBeenCalled()
   })
 
@@ -133,8 +161,8 @@ describe('updateSessions', () => {
     await updateSessions(
       bulkFormData({ applyPublicCapacity: 'on', publicCapacity: '12', target: '9', note: 'x' }),
     )
-    expect(updateFn).toHaveBeenCalledTimes(1)
-    expect(updateFn).toHaveBeenCalledWith({ public_capacity: 12 })
+    expect(chain.update).toHaveBeenCalledTimes(1)
+    expect(chain.update).toHaveBeenCalledWith({ public_capacity: 12 })
   })
 
   it('writes every ticked setting when all four are ticked', async () => {
@@ -150,7 +178,7 @@ describe('updateSessions', () => {
         publicCapacity: '12',
       }),
     )
-    expect(updateFn).toHaveBeenCalledWith({
+    expect(chain.update).toHaveBeenCalledWith({
       target: 2,
       note: 'accueil au pas de tir',
       public_registration: true,
@@ -162,13 +190,14 @@ describe('updateSessions', () => {
     // The case the per-setting checkboxes exist for: without them an
     // unticked box is ambiguous between "close them" and "don't touch".
     await updateSessions(bulkFormData({ applyPublicRegistration: 'on' }))
-    expect(updateFn).toHaveBeenCalledWith({ public_registration: false })
+    expect(chain.update).toHaveBeenCalledWith({ public_registration: false })
   })
 
   it('scopes the write to the ticked ids AND to this event', async () => {
     await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }))
-    expect(inFn).toHaveBeenCalledWith('id', [SESSION_A, SESSION_B])
-    expect(eqFn).toHaveBeenCalledWith('event_id', EVENT)
+    expect(from).toHaveBeenCalledWith('event_sessions')
+    expect(chain.in).toHaveBeenCalledWith('id', [SESSION_A, SESSION_B])
+    expect(chain.eq).toHaveBeenCalledWith('event_id', EVENT)
   })
 
   it('reports when the update matched no rows rather than claiming success', async () => {
@@ -176,10 +205,22 @@ describe('updateSessions', () => {
     // whom RLS silently gives zero rows, or ids from another event. Cycle 6
     // shipped a cancel button with exactly this shape and it appeared to
     // work while doing nothing.
-    selectFn.mockResolvedValue({ data: [], error: null })
+    chain.select.mockResolvedValue({ data: [], error: null })
     const result = await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }))
     expect(result).toEqual({ error: 'Aucune demi-journée modifiée.' })
     expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('reports a generic failure and revalidates nothing when the update itself errors', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    chain.select.mockResolvedValue({
+      data: null,
+      error: { code: '42501', message: 'permission denied' },
+    })
+    const result = await updateSessions(bulkFormData({ applyTarget: 'on', target: '2' }))
+    expect(result).toEqual({ error: 'Modification impossible.' })
+    expect(revalidatePath).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
   })
 
   it('keeps parseTarget and parsePlaces asymmetric through the bulk path', async () => {
@@ -187,11 +228,11 @@ describe('updateSessions', () => {
     // means "no public places" → 0. Defaulting places to 1 would open a
     // half-day to the public by accident.
     await updateSessions(bulkFormData({ applyTarget: 'on', target: '' }))
-    expect(updateFn).toHaveBeenCalledWith({ target: 1 })
+    expect(chain.update).toHaveBeenCalledWith({ target: 1 })
 
-    updateFn.mockClear()
+    chain.update.mockClear()
     await updateSessions(bulkFormData({ applyPublicCapacity: 'on', publicCapacity: '' }))
-    expect(updateFn).toHaveBeenCalledWith({ public_capacity: 0 })
+    expect(chain.update).toHaveBeenCalledWith({ public_capacity: 0 })
   })
 
   it('refuses a negative number of people', async () => {

@@ -267,6 +267,22 @@ export async function deleteRegistration(formData: FormData) {
  * No is_publisher() check, as everywhere else in this file: the write policy
  * on event_sessions is the gate.
  */
+
+// A bound of its own, not MAX_GENERATED_SESSIONS: the two guard different
+// things, and reusing one for both would mean changing either's reasoning
+// silently changes the other's limit.
+//
+// .in('id', ids) becomes a PostgREST query-string filter — each uuid is 36
+// characters plus a separator, roughly 43 bytes once the filter's quoting is
+// URL-encoded. MAX_GENERATED_SESSIONS' 5000 would make that a ~215 KB URL,
+// well past what most reverse proxies allow in a request line. The prix
+// général's whole season is about 30 half-days, and one event realistically
+// never reaches even a few hundred — weekly training runs as a *series* of
+// events, not as hundreds of sessions under one. 200 ids is ~8.6 KB: several
+// times any real bulk selection, while staying an order of magnitude under
+// typical proxy limits.
+const MAX_BULK_UPDATE_SESSIONS = 200
+
 export async function updateSessions(formData: FormData) {
   const supabase = await createServerClient()
 
@@ -281,9 +297,8 @@ export async function updateSessions(formData: FormData) {
   if (sessionIds.length === 0) return { error: 'Cochez au moins une demi-journée.' }
 
   // The screen cannot produce more ids than the event has half-days; a
-  // hand-crafted request can. Same bound and same reasoning as
-  // generateRoster's.
-  if (sessionIds.length > MAX_GENERATED_SESSIONS) {
+  // hand-crafted request can.
+  if (sessionIds.length > MAX_BULK_UPDATE_SESSIONS) {
     return { error: 'Trop de demi-journées sélectionnées.' }
   }
 
@@ -334,6 +349,11 @@ export async function updateSessions(formData: FormData) {
     .select('id')
 
   if (error) {
+    // Logs only the code, not the whole error object as this file's other
+    // actions do: the object can include the failed statement's bound
+    // parameters, and here those parameters are the ids of every half-day
+    // being bulk-edited plus whatever note text was typed — nothing a
+    // server log needs verbatim to diagnose a failure.
     console.error('updateSessions failed:', error.code)
     return { error: 'Modification impossible.' }
   }
