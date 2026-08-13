@@ -79,15 +79,17 @@ Migrations `0008` (the member directory, cycle 2) and `0009` (events, series
 and the agenda, cycle 3) both landed on 2026-08-08 and the club's webmaster
 confirmed the site works.
 
-**Migration `0010` (permanences, cycle 5) is outstanding.** It must be
-pushed with `npx supabase db push` **before or with** the code deploy, never
-after. Vercel deploys automatically on push to `main`; `supabase db push` is
-a manual step a human has to remember to run — so if the code ships first,
-`list_event_sessions` does not exist yet, the roster's RPC call errors, and
-every signed-in member sees "Les permanences sont momentanément
-indisponibles." on **every event page**, including events that have no
-permanences and never will. Run the migration first, or in the same breath
-as the deploy — do not let the code get ahead of it.
+**Migrations `0010` (permanences, cycle 5) and `0011` (external registration,
+cycle 6) are outstanding.** Both must be pushed with `npx supabase db push`
+**before or with** the code deploy, never after, and **in order** — `0011`
+adds columns to `event_sessions` and a function that `0010` first creates. If
+the code ships first, `list_event_sessions` and `list_public_sessions` do not
+exist yet, the roster and public-registration RPC calls both error: every
+signed-in member sees "Les permanences sont momentanément indisponibles." and
+every visitor sees no registration block at all, on **every event page**,
+including events that have no permanences and never will. Run both
+migrations first, in order, or in the same breath as the deploy — do not let
+the code get ahead of them.
 
 Cycle 4 (the visual cleanup) added no migration at all, so nothing about it
 depends on the schema.
@@ -125,15 +127,15 @@ Then verify by hand: a real password reset arriving in an inbox, and a real
 signup producing an admin notification. Nothing in the test suite can see
 either.
 
-1. **Create the Supabase project — done. One migration is outstanding.**
+1. **Create the Supabase project — done. Two migrations are outstanding.**
    Region `eu-west-3` (Paris) keeps member data in the EU. The project
-   exists, is linked, and the schema is pushed through `0009`. **Migration
-   `0010` (permanences, cycle 5) has not been pushed** — run
-   `npx supabase db push` before or with the deploy of that code, for the
-   reason given under "Where production stands" above. A git push and a
-   schema push are separate actions and neither implies the other, and
-   Vercel does the first one for you automatically while the second waits
-   on a human.
+   exists, is linked, and the schema is pushed through `0009`. **Migrations
+   `0010` (permanences, cycle 5) and `0011` (external registration, cycle 6)
+   have not been pushed** — run `npx supabase db push` before or with the
+   deploy of that code, in that order, for the reason given under "Where
+   production stands" above. A git push and a schema push are separate
+   actions and neither implies the other, and Vercel does the first one for
+   you automatically while the second waits on a human.
 
 2. **Set up Google sign-in — done, verified by hand.** The button is in the
    code (on `/connexion` and `/inscription`); the flow below is what makes it
@@ -314,6 +316,47 @@ either.
    - Are both half-days (matin and après-midi) staffed every day it runs,
      or only some? This only changes which boxes the admin ticks in the
      generator, not the schema.
+
+   Added by cycle 6 (external registration). **These need migration `0011`**
+   — push it, after `0010`, before or with the code deploy, then check:
+
+   - Tick "Ouvert au public" on a half-day with a places number, open that
+     event's page signed out, and confirm an "Inscription" block appears
+     with a form for that half-day.
+   - Register through that form and see a confirmation naming the date and
+     half-day; try the same email again and see "Vous êtes déjà inscrit…";
+     fill every place and see "Complet" with no form.
+   - Open a half-day that has never been ticked "Ouvert au public" (an
+     ordinary members-only permanence, including a range-gardening one) and
+     confirm no "Inscription" block, and no form, mentions it anywhere.
+   - As a publisher, open `/admin/agenda/[id]/permanences` and confirm the
+     registrant's name, email, phone and club appear next to the half-day
+     they registered for, and that removing them there drops their place.
+
+   Also added by cycle 6: four questions the club has not yet answered.
+   None of them block launch — the schema and the form work regardless of
+   the answers — but the feature is not fully truthful until they're
+   settled. **Do not answer these from this document; ask the board:**
+
+   - How many archers may a half-day open to the public actually take?
+     `public_capacity` has no default beyond `0` (closed) — each session's
+     number is set by hand on the admin screen, per half-day, with no
+     club-wide figure behind it.
+   - Do visiting archers pay anything, and if so how and when — at the
+     door, by transfer beforehand, not at all? Nothing in this cycle
+     collects or records a payment.
+   - What should the confirmation email actually say? It sends today with a
+     generic confirmation (date, half-day, event) and no club-specific
+     wording — and while Resend stays on its sandbox sender, it usually
+     does not send at all (see "Email" below); the on-screen confirmation
+     is what a registrant actually sees.
+   - How long may a visiting archer's name, email, phone and club be kept?
+     **The retention mechanism already exists and needs no further code:**
+     `session_registrations` cascades from `event_sessions`, which cascades
+     from `events` — deleting a past event erases every visiting archer's
+     details registered against it, in the same action that already clears
+     its member roster. The board should delete each season's past events
+     once the season is over; nothing does this automatically today.
 
 ---
 
