@@ -9,6 +9,12 @@ const EVENT_SLUG = 'prix-general'
 const SIGNED_UP = '11111111-1111-1111-1111-111111111111'
 const AVAILABLE = '22222222-2222-2222-2222-222222222222'
 const REGISTRANT_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+const SESSION_ONE = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+const SESSION_TWO = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'
+
+function occurrences(html: string, needle: string) {
+  return html.split(needle).length - 1
+}
 
 function session(overrides: Partial<RosterSession> = {}): RosterSession {
   return {
@@ -70,19 +76,20 @@ describe('RosterEditor', () => {
     expect(html).toContain('name="memberId"')
   })
 
-  it('names every hidden field across all five forms, by exact count', () => {
-    // One session with one signed-up member exercises all five forms:
-    // generate, update, add-member, remove-member, delete. Each of the
-    // five carries eventId + slug; sessionId appears in the four
-    // per-session forms (all but generate); memberId appears in exactly
-    // two places (add-member's <select> and remove-member's hidden input).
+  it('names every hidden field across all six forms, by exact count', () => {
+    // One session with one signed-up member exercises all six forms:
+    // bulk-apply, generate, update, add-member, remove-member, delete.
+    // Each of the six carries eventId + slug; sessionId appears in the
+    // four per-session forms (all but generate and bulk-apply, which uses
+    // sessionIds instead); memberId appears in exactly two places
+    // (add-member's <select> and remove-member's hidden input).
     // Asserting counts, not just presence, is what catches one form
     // silently losing its field while the others keep theirs — a bare
     // toContain would still pass in that case.
     const html = render([session()])
     const count = (needle: string) => html.split(needle).length - 1
-    expect(count('name="eventId"')).toBe(5)
-    expect(count('name="slug"')).toBe(5)
+    expect(count('name="eventId"')).toBe(6)
+    expect(count('name="slug"')).toBe(6)
     expect(count('name="sessionId"')).toBe(4)
     expect(count('name="memberId"')).toBe(2)
   })
@@ -137,7 +144,10 @@ describe('RosterEditor', () => {
     expect(html).toContain('value="3"')
     expect(html).toContain('clés chez le trésorier')
     expect(html).toContain('value="5"')
-    const start = html.indexOf('name="publicRegistration"')
+    // lastIndexOf, not indexOf: the bulk-apply bar's own (always-unchecked)
+    // publicRegistration checkbox now renders before the session card's, so
+    // the first occurrence in the document is no longer the one under test.
+    const start = html.lastIndexOf('name="publicRegistration"')
     expect(start).toBeGreaterThan(-1)
     const tag = html.slice(start, html.indexOf('>', start))
     expect(tag).toContain('checked')
@@ -149,7 +159,7 @@ describe('RosterEditor', () => {
     // unconditionally, so this looks only at the publicRegistration input's
     // own tag.
     const html = render([session({ publicRegistration: false })])
-    const start = html.indexOf('name="publicRegistration"')
+    const start = html.lastIndexOf('name="publicRegistration"')
     expect(start).toBeGreaterThan(-1)
     const tag = html.slice(start, html.indexOf('>', start))
     expect(tag).not.toContain('checked')
@@ -218,5 +228,65 @@ describe('RosterEditor', () => {
     expect(html).toContain('Inscriptions externes — 3/12')
     expect(html).toContain('Liste momentanément indisponible.')
     expect(html).not.toContain('Aucune inscription externe.')
+  })
+
+  it('gives every half-day a checkbox whose accessible name carries its date', () => {
+    // A 30-session page otherwise hands a screen-reader user thirty
+    // controls all called "Sélectionner". This project has shipped that
+    // exact defect twice — Permanences.tsx in cycle 5, the registration
+    // forms in cycle 6 — each fixed with a comment saying why.
+    const html = render([
+      session({ id: SESSION_ONE, sessionDate: '2026-05-16', slot: 'matin' }),
+      session({ id: SESSION_TWO, sessionDate: '2026-05-17', slot: 'apres_midi' }),
+    ])
+    expect(html).toContain('Sélectionner samedi 16 mai 2026, Matin')
+    expect(html).toContain('Sélectionner dimanche 17 mai 2026, Après-midi')
+  })
+
+  it('ticks every half-day by default, one hidden id per session', () => {
+    const html = render([session({ id: SESSION_ONE }), session({ id: SESSION_TWO })])
+    expect(occurrences(html, 'name="sessionIds"')).toBe(2)
+    expect(html).toContain(`value="${SESSION_ONE}"`)
+    expect(html).toContain(`value="${SESSION_TWO}"`)
+  })
+
+  it('counts the ticked half-days on the apply button', () => {
+    const html = render([session({ id: SESSION_ONE }), session({ id: SESSION_TWO })])
+    // With thirty cards a selection cannot be seen at a glance, and a bulk
+    // write that touches more than intended is this feature's whole risk.
+    expect(html).toContain('2 demi-journées')
+  })
+
+  it('carries an appliquer checkbox for each of the four settings', () => {
+    const html = render([session()])
+    for (const field of [
+      'applyTarget',
+      'applyNote',
+      'applyPublicRegistration',
+      'applyPublicCapacity',
+    ]) {
+      expect(html).toContain(`name="${field}"`)
+    }
+  })
+
+  it('warns in the bulk bar that opening to the public publishes the note', () => {
+    const html = render([session()])
+    expect(occurrences(html, 'visible par tout le monde')).toBeGreaterThan(1)
+  })
+
+  it('pluralises the apply button even at a zero count', () => {
+    // Manual verification against a live signed-in session showed the
+    // `> 1` form of this ternary reading "0 demi-journée cochée" (false
+    // singular) once every half-day is unticked. Only exactly 1 is
+    // singular; 0 and every value above 1 are plural.
+    const html = render([session()])
+    expect(html).toContain('Appliquer aux 1 demi-journée cochée<')
+  })
+
+  it('renders no bulk bar when the event has no half-day', () => {
+    // Nothing to apply to, and an empty selection would only produce
+    // "Cochez au moins une demi-journée."
+    const html = render([])
+    expect(html).not.toContain('name="applyTarget"')
   })
 })

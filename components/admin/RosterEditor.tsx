@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState } from 'react'
+import { useActionState, useState } from 'react'
 import { formatSessionDate, SLOT_LABELS } from '@/lib/sessions'
 import type { RosterSession } from '@/lib/rosters'
 import {
@@ -9,6 +9,7 @@ import {
   generateRoster,
   removeMemberFromSession,
   updateSession,
+  updateSessions,
 } from '@/app/admin/agenda/permanences-actions'
 import { RegistrantList, type Registrant } from '@/components/admin/RegistrantList'
 
@@ -159,18 +160,127 @@ function GenerateRosterForm({ eventId, eventSlug }: { eventId: string; eventSlug
   )
 }
 
+// A generous cap for "accueil à partir de 9h" style text, not a hard
+// technical limit — the per-session note field (below) has none at all, but
+// the bulk path multiplies whatever it receives across every ticked
+// half-day, so a runaway paste here has ~30x the blast radius of the
+// per-session field. 500 characters is several sentences, well past what a
+// permanence note has ever needed, while still catching a pasted paragraph.
+const BULK_NOTE_MAX_LENGTH = 500
+
+function BulkSettingsForm({
+  eventId,
+  eventSlug,
+  selectedIds,
+}: {
+  eventId: string
+  eventSlug: string
+  selectedIds: string[]
+}) {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => (await updateSessions(formData)) ?? {},
+    {},
+  )
+
+  return (
+    <section className="mb-8 rounded-sm bg-parchemin-2 p-4">
+      <h2 className="mb-2 text-xl">Configurer plusieurs demi-journées</h2>
+      <p className="mb-4 text-secondaire">
+        Cochez les réglages à appliquer, puis les demi-journées concernées ci-dessous.
+        Un réglage non coché n’est pas modifié.
+      </p>
+
+      <form action={formAction} className="flex flex-col gap-3">
+        <input type="hidden" name="eventId" value={eventId} />
+        <input type="hidden" name="slug" value={eventSlug} />
+        {/* One hidden input per ticked half-day. Selection lives in React
+            state rather than in the DOM, so the cards do not have to sit
+            inside this form. */}
+        {selectedIds.map((id) => (
+          <input key={id} type="hidden" name="sessionIds" value={id} />
+        ))}
+
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="applyTarget" />
+            <span className="label-caps text-foret">Personnes</span>
+            <input type="number" name="target" min={0} className="w-20 rounded-sm border p-2" />
+          </label>
+
+          <label className="flex flex-1 items-center gap-2">
+            <input type="checkbox" name="applyNote" />
+            <span className="label-caps text-foret">Note</span>
+            <input
+              type="text"
+              name="note"
+              maxLength={BULK_NOTE_MAX_LENGTH}
+              className="w-full rounded-sm border p-2"
+            />
+          </label>
+
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="applyPublicRegistration" />
+            <span className="label-caps text-foret">Ouvert au public</span>
+            <input type="checkbox" name="publicRegistration" />
+          </label>
+
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="applyPublicCapacity" />
+            <span className="label-caps text-foret">Places</span>
+            <input
+              type="number"
+              name="publicCapacity"
+              min={0}
+              className="w-20 rounded-sm border p-2"
+            />
+          </label>
+        </div>
+
+        <p className="text-secondaire">
+          Ouvrir au public rend la note de ces demi-journées visible par tout le monde.
+          Cocher « appliquer » sans cocher « ouvert au public » ferme les demi-journées
+          sélectionnées.
+        </p>
+
+        <button
+          type="submit"
+          disabled={pending || selectedIds.length === 0}
+          className="label-caps inline-block self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60"
+        >
+          {pending
+            ? 'Application…'
+            : // Plural everywhere except exactly 1 — "0 demi-journées cochées"
+              // reads correctly once every half-day is unticked, not as the
+              // false-singular "0 demi-journée cochée" `> 1` would produce.
+              `Appliquer aux ${selectedIds.length} demi-journée${selectedIds.length !== 1 ? 's' : ''} cochée${selectedIds.length !== 1 ? 's' : ''}`}
+        </button>
+
+        {state.error && (
+          <p role="alert" className="text-sm text-alerte">
+            {state.error}
+          </p>
+        )}
+      </form>
+    </section>
+  )
+}
+
 function SessionCard({
   session,
   eventId,
   eventSlug,
   members,
   registrants,
+  checked,
+  onToggle,
 }: {
   session: RosterSession
   eventId: string
   eventSlug: string
   members: { id: string; displayName: string }[]
   registrants: Registrant[] | null
+  checked: boolean
+  onToggle: () => void
 }) {
   const [updateState, updateFormAction, updatePending] = useActionState<FormState, FormData>(
     async (_prev, formData) => {
@@ -196,6 +306,15 @@ function SessionCard({
 
   return (
     <li className="rounded-sm bg-parchemin-2 p-4">
+      <label className="mb-2 flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onToggle}
+          aria-label={`Sélectionner ${formatSessionDate(session.sessionDate)}, ${SLOT_LABELS[session.slot]}`}
+        />
+        <span className="label-caps text-foret">Sélectionner</span>
+      </label>
       <p className="font-semibold text-foret">
         {formatSessionDate(session.sessionDate)} — {SLOT_LABELS[session.slot]}
       </p>
@@ -371,6 +490,24 @@ export function RosterEditor({
   // and from a session that was fetched and came back genuinely empty ([]).
   registrants: Record<string, Registrant[] | null>
 }) {
+  // Excluded rather than selected, deliberately. A useState initialiser
+  // runs once, so a "selected" set seeded from the first render would not
+  // include half-days created by a later generation — they would appear
+  // unticked with no way to know why. Storing the exclusions means anything
+  // new is ticked by default, which is what a publisher expects after
+  // generating a fresh range.
+  const [excluded, setExcluded] = useState<Set<string>>(() => new Set())
+
+  const selectedIds = sessions.map((s) => s.id).filter((id) => !excluded.has(id))
+
+  const toggle = (id: string) =>
+    setExcluded((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
   return (
     <>
       <h1 className="mb-2 text-3xl">Permanences</h1>
@@ -396,6 +533,29 @@ export function RosterEditor({
         <p className="text-secondaire">Aucune demi-journée pour le moment.</p>
       )}
 
+      {sessions.length > 0 && (
+        <>
+          <BulkSettingsForm eventId={eventId} eventSlug={eventSlug} selectedIds={selectedIds} />
+
+          <div className="mb-4 flex gap-4">
+            <button
+              type="button"
+              onClick={() => setExcluded(new Set())}
+              className="label-caps text-foret underline"
+            >
+              Tout cocher
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcluded(new Set(sessions.map((s) => s.id)))}
+              className="label-caps text-foret underline"
+            >
+              Tout décocher
+            </button>
+          </div>
+        </>
+      )}
+
       <ul className="space-y-4">
         {sessions.map((session) => (
           <SessionCard
@@ -404,6 +564,8 @@ export function RosterEditor({
             eventId={eventId}
             eventSlug={eventSlug}
             members={members}
+            checked={!excluded.has(session.id)}
+            onToggle={() => toggle(session.id)}
             // Deliberately not `?? []`: that would collapse an explicit
             // null (the fetch failed) into the same empty array as a
             // session that was never fetched at all, reintroducing the
