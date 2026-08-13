@@ -74,29 +74,30 @@ I did not do any of this. It needs accounts and credentials.
 
 ### Where production stands, as of 2026-08-08
 
-**Schema pushed through migration `0009`. Code deployed through cycle 4.**
-Migrations `0008` (the member directory, cycle 2) and `0009` (events, series
-and the agenda, cycle 3) both landed on 2026-08-08 and the club's webmaster
-confirmed the site works.
+**Schema pushed through migration `0011`. Code deployed through cycle 6.
+There is no outstanding `db push`.**
 
-**Migrations `0010` (permanences, cycle 5) and `0011` (external registration,
-cycle 6) are outstanding.** Both must be pushed with `npx supabase db push`
-**before or with** the code deploy, never after, and **in order** — `0011`
-adds columns to `event_sessions` and a function that `0010` first creates. If
-the code ships first, `list_event_sessions` and `list_public_sessions` do not
-exist yet, the roster and public-registration RPC calls both error: every
-signed-in member sees "Les permanences sont momentanément indisponibles."
-The public-registration side is deliberately silent instead: `lib/public-sessions.ts`
-recognises "undefined function" / "no grant yet" errors (Postgres `42883`,
-`42501`, PostgREST `PGRST202`) as "this feature is not on this database yet"
-rather than an outage, so a visitor sees no "Inscription" section at all —
-the same as before this feature shipped — on every event page, including
-events that have no permanences and never will. Run both migrations first,
-in order, or in the same breath as the deploy — do not let the code get
-ahead of them.
+Every migration is on production: `0008` (the member directory, cycle 2) and
+`0009` (events, series and the agenda, cycle 3) landed on 2026-08-08, and
+`0010` (permanences, cycle 5) and `0011` (external registration, cycle 6)
+followed on 2026-08-08 with the code, in that order. The club's webmaster
+confirmed the site works after each.
 
 Cycle 4 (the visual cleanup) added no migration at all, so nothing about it
 depends on the schema.
+
+**A future cycle that adds a migration will need `npx supabase db push`
+again, and the order still matters.** Vercel deploys automatically when
+`main` is pushed; the schema push is a manual step a human has to remember.
+A git push and a schema push are separate actions and neither implies the
+other. If code ever ships ahead of its schema, the two halves of the
+permanences feature degrade differently and deliberately: a signed-in member
+sees "Les permanences sont momentanément indisponibles.", while a visitor
+sees no "Inscription" section at all, because `lib/public-sessions.ts`
+recognises "undefined function" and "no grant yet" errors (Postgres `42883`,
+`42501`, PostgREST `PGRST202`) as "this feature is not on this database yet"
+rather than as an outage — silence being the right answer on an event that
+may have no public sessions in the first place.
 
 **Every remaining item in this section is about email**, below. That is the
 only thing still standing between the site and real members.
@@ -131,15 +132,14 @@ Then verify by hand: a real password reset arriving in an inbox, and a real
 signup producing an admin notification. Nothing in the test suite can see
 either.
 
-1. **Create the Supabase project — done. Two migrations are outstanding.**
+1. **Create the Supabase project — done. Nothing outstanding.**
    Region `eu-west-3` (Paris) keeps member data in the EU. The project
-   exists, is linked, and the schema is pushed through `0009`. **Migrations
-   `0010` (permanences, cycle 5) and `0011` (external registration, cycle 6)
-   have not been pushed** — run `npx supabase db push` before or with the
-   deploy of that code, in that order, for the reason given under "Where
-   production stands" above. A git push and a schema push are separate
-   actions and neither implies the other, and Vercel does the first one for
-   you automatically while the second waits on a human.
+   exists, is linked, and **the schema is pushed through `0011`**. A future
+   cycle that adds a migration will need `npx supabase db push` again,
+   before or with the deploy of the code that needs it: a git push and a
+   schema push are separate actions and neither implies the other, and
+   Vercel does the first one for you automatically while the second waits on
+   a human.
 
 2. **Set up Google sign-in — done, verified by hand.** The button is in the
    code (on `/connexion` and `/inscription`); the flow below is what makes it
@@ -283,9 +283,8 @@ either.
      month. The band must open on the first row of that month. If it opens
      nothing, the placement rule has drifted (see §3).
 
-   Added by cycle 5 (permanences). **These need migration `0010`** — push it
-   before or with the code deploy (see "Where production stands" above), then
-   check:
+   Added by cycle 5 (permanences). Migration `0010` is on production as of
+   2026-08-08, so these can be done now:
 
    - Open a public event as a signed-in approved member and see a
      "Permanences" section, if the event has sessions.
@@ -328,8 +327,8 @@ either.
      or only some? This only changes which boxes the admin ticks in the
      generator, not the schema.
 
-   Added by cycle 6 (external registration). **These need migration `0011`**
-   — push it, after `0010`, before or with the code deploy, then check:
+   Added by cycle 6 (external registration). Migration `0011` is on
+   production as of 2026-08-08, so these can be done now:
 
    - Tick "Ouvert au public" on a half-day with a places number, open that
      event's page signed out, and confirm an "Inscription" block appears
