@@ -2,7 +2,6 @@ import { notFound } from 'next/navigation'
 import { createServerClient } from '@/lib/supabase/server'
 import { loadRoster } from '@/lib/rosters'
 import { RosterEditor } from '@/components/admin/RosterEditor'
-import type { Registrant } from '@/components/admin/RegistrantList'
 
 export const metadata = { title: 'Permanences' }
 
@@ -45,9 +44,17 @@ export default async function RosterPage({ params }: { params: Promise<{ id: str
         p_session_id: session.id,
       })
       if (error) {
-        // One session's list failing must not empty the whole screen.
+        // One session's list failing must not empty the whole screen — but
+        // it must also not be indistinguishable from a session that
+        // genuinely has no registrants. Passing [] here made
+        // RegistrantList print "Aucune inscription externe." directly
+        // beneath a "3/12" count from the query that DID succeed: the
+        // board saw a self-contradicting card and reasonably concluded
+        // three registrations were lost. null carries "could not load"
+        // through to the component, which renders its own distinct
+        // message for it.
         console.error(`list_session_registrations failed for "${session.id}":`, error)
-        return [session.id, [] as Registrant[]] as const
+        return [session.id, null] as const
       }
       return [
         session.id,

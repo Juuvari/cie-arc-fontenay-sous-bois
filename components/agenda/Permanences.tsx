@@ -67,7 +67,14 @@ export function Permanences({
                       <p className="label-caps mt-1 text-sauge">Il manque du monde</p>
                     )}
 
-                    {session.publicRegistration && (
+                    {/* Un-ticking "Ouvert au public" does not remove
+                        existing registrants — the members staffing this
+                        half-day still need to know visiting archers are
+                        coming. Gating on publicRegistration alone hid that
+                        exact information the moment a board member closed
+                        the session, the same defect f97277f fixed on the
+                        admin screen; this is that fix's member-facing twin. */}
+                    {(session.publicRegistration || session.registrationCount > 0) && (
                       <p className="mt-1 text-secondaire">
                         {session.registrationCount} archer
                         {session.registrationCount > 1 ? 's' : ''} inscrit

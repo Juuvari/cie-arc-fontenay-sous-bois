@@ -30,13 +30,37 @@ export async function loadPublicSessions(
   })
 
   if (error) {
-    // An outage must read as "unavailable", not as "this event has no
-    // public session" — the latter is what an empty array otherwise means,
-    // and it is the costlier wrong answer: it tells a visiting archer the
-    // club takes no outside entries at all, same mistake loadRoster avoids
-    // in lib/rosters.ts. The block still must not offer a form that cannot
-    // work, so the form stays suppressed either way — only the heading and
-    // an explanatory sentence are shown during an outage.
+    // Two error shapes must NOT be conflated, and this is where the review
+    // that landed item 2 of the final-review pass drew the line:
+    //
+    //   - "This feature is not on this database yet." A deploy that ships
+    //     the app code before migration 0011 makes list_public_sessions
+    //     undefined (Postgres 42883, undefined_function) or its EXECUTE
+    //     grant to anon not yet applied (42501, insufficient_privilege, or
+    //     PostgREST's own PGRST202 for "function not found in schema
+    //     cache"). None of these is an outage — the function simply is not
+    //     there yet, on THIS database, for THIS deploy. Every public event
+    //     page must render exactly as it did before this branch: no
+    //     "Inscription" section at all, the same as an event whose
+    //     permanences are internal (the club's range gardening, for
+    //     instance). That is the constraint that outranks the feature.
+    //   - Anything else — a dropped connection, a timeout, a genuine
+    //     server-side failure — is a real outage. The visitor must be told,
+    //     not met with silence that reads as "the club takes no outside
+    //     entries at all" (the same mistake loadRoster avoids in
+    //     lib/rosters.ts).
+    //
+    // Collapsing these two into one branch is exactly what happened before
+    // this fix: every RPC error, including "not deployed yet", produced the
+    // outage message on every single public event page in the site.
+    const NOT_DEPLOYED_CODES = new Set(['42883', '42501', 'PGRST202'])
+    if (NOT_DEPLOYED_CODES.has(error.code ?? '')) {
+      console.error(
+        `loadPublicSessions: list_public_sessions unavailable on this database (code ${error.code}) for event "${eventId}" — treating as not deployed, not an outage`,
+      )
+      return { sessions: [], unavailable: false }
+    }
+
     console.error(`loadPublicSessions failed for event "${eventId}":`, error)
     return { sessions: [], unavailable: true }
   }

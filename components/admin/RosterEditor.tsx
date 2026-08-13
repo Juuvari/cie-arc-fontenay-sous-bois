@@ -170,7 +170,7 @@ function SessionCard({
   eventId: string
   eventSlug: string
   members: { id: string; displayName: string }[]
-  registrants: Registrant[]
+  registrants: Registrant[] | null
 }) {
   const [updateState, updateFormAction, updatePending] = useActionState<FormState, FormData>(
     async (_prev, formData) => {
@@ -327,10 +327,15 @@ function SessionCard({
           type="submit"
           disabled={deletePending}
           className="label-caps text-sauge underline disabled:opacity-60"
+          // "et ses inscriptions" alone was ambiguous between the member
+          // roster and any visiting archers' registrations, and this
+          // session cascades both away. Name them separately so the board
+          // knows this also erases external archers' names, emails,
+          // phones and clubs, not only members' signups.
           onClick={(e) => {
             if (
               !confirm(
-                `Supprimer la demi-journée du ${formatSessionDate(session.sessionDate)} (${SLOT_LABELS[session.slot]}) et ses inscriptions ?`,
+                `Supprimer la demi-journée du ${formatSessionDate(session.sessionDate)} (${SLOT_LABELS[session.slot]}) et les inscriptions des membres et des archers visiteurs ?`,
               )
             ) {
               e.preventDefault()
@@ -360,7 +365,11 @@ export function RosterEditor({
   sessions: RosterSession[]
   unavailable: boolean
   members: { id: string; displayName: string }[]
-  registrants: Record<string, Registrant[]>
+  // null under a session's id means its list_session_registrations call
+  // failed — a genuine "could not load", distinct from a session that was
+  // never fetched at all (no key present, meaning it needs no registrants)
+  // and from a session that was fetched and came back genuinely empty ([]).
+  registrants: Record<string, Registrant[] | null>
 }) {
   return (
     <>
@@ -395,7 +404,13 @@ export function RosterEditor({
             eventId={eventId}
             eventSlug={eventSlug}
             members={members}
-            registrants={registrants[session.id] ?? []}
+            // Deliberately not `?? []`: that would collapse an explicit
+            // null (the fetch failed) into the same empty array as a
+            // session that was never fetched at all, reintroducing the
+            // exact conflation this fix removes. Only a genuinely absent
+            // key — a session that needed no registrant fetch — falls back
+            // to [].
+            registrants={session.id in registrants ? registrants[session.id] : []}
           />
         ))}
       </ul>

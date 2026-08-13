@@ -29,7 +29,7 @@ function session(overrides: Partial<RosterSession> = {}): RosterSession {
 function render(
   sessions: RosterSession[],
   unavailable = false,
-  registrants: Record<string, Registrant[]> = {},
+  registrants: Record<string, Registrant[] | null> = {},
 ) {
   return renderToStaticMarkup(
     <RosterEditor
@@ -205,5 +205,18 @@ describe('RosterEditor', () => {
     const closed = session({ publicRegistration: false, publicCapacity: 4, registrationCount: 2 })
     const html = render([closed])
     expect(html).toContain('2 inscriptions subsistent')
+  })
+
+  it('shows "list unavailable" rather than "no registrations" when the fetch failed for one session', () => {
+    // The item-4 review finding: a failed list_session_registrations call
+    // used to be passed down as [], which RegistrantList renders as "Aucune
+    // inscription externe." directly beneath "Inscriptions externes —
+    // 3/12" from a query that succeeded — a self-contradicting card. Null
+    // must read as its own distinct, honest message instead.
+    const open = session({ publicRegistration: true, publicCapacity: 12, registrationCount: 3 })
+    const html = render([open], false, { [open.id]: null })
+    expect(html).toContain('Inscriptions externes — 3/12')
+    expect(html).toContain('Liste momentanément indisponible.')
+    expect(html).not.toContain('Aucune inscription externe.')
   })
 })

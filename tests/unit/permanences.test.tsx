@@ -200,14 +200,14 @@ describe('Permanences', () => {
     expect(html).toContain('3 archers inscrits')
   })
 
-  it('the count line appears only because publicRegistration is true, not merely because the wording matches', () => {
-    // A bare `not.toContain('archer')` (as above) would still pass if a
-    // future edit renamed the line to "N personnes inscrites" while
-    // accidentally dropping the publicRegistration gate — the word
-    // "archer" just wouldn't be there for an unrelated reason. Comparing
-    // two renders that differ ONLY in publicRegistration, with the same
-    // registrationCount, is what actually pins the gate: whatever the
-    // count line says, it must appear when open and disappear when closed.
+  it('the count line appears when the session is open, and survives closing it while registrants remain', () => {
+    // Un-ticking "Ouvert au public" does not remove existing registrants —
+    // the members staffing this half-day still need to know visiting
+    // archers are coming. The gate is `publicRegistration ||
+    // registrationCount > 0`, the same fix f97277f applied on the admin
+    // screen: a session that is open shows the line, and a session that
+    // has since been closed but still carries registrants must keep
+    // showing it too.
     const registrationCount = 3
     const open = renderToStaticMarkup(
       <Permanences
@@ -216,7 +216,7 @@ describe('Permanences', () => {
         eventSlug="prix-general"
       />,
     )
-    const closed = renderToStaticMarkup(
+    const closedWithRegistrants = renderToStaticMarkup(
       <Permanences
         sessions={[session({ publicRegistration: false, publicCapacity: 12, registrationCount })]}
         viewerId={VIEWER}
@@ -227,9 +227,23 @@ describe('Permanences', () => {
     // also appears inside unrelated Tailwind classes like "mt-3", so a bare
     // `toContain('3')` would pass or fail for reasons that have nothing to
     // do with the gate.
-    expect(open).not.toBe(closed)
     expect(open).toContain(`${registrationCount} archer`)
-    expect(closed).not.toContain(`${registrationCount} archer`)
+    expect(closedWithRegistrants).toContain(`${registrationCount} archer`)
+  })
+
+  it('the count line does not appear for a session that is closed and has never had a registrant', () => {
+    // The other half of the gate: an ordinary members-only permanence
+    // (range gardening, for instance), never opened and never registered
+    // against, must still show nothing — this is not a blanket "always
+    // show the line" regression.
+    const html = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: false, publicCapacity: 0, registrationCount: 0 })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    expect(html).not.toContain('archer')
   })
 
   it('uses no brass label on the parchment-2 surface', () => {

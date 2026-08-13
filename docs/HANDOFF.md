@@ -85,11 +85,15 @@ cycle 6) are outstanding.** Both must be pushed with `npx supabase db push`
 adds columns to `event_sessions` and a function that `0010` first creates. If
 the code ships first, `list_event_sessions` and `list_public_sessions` do not
 exist yet, the roster and public-registration RPC calls both error: every
-signed-in member sees "Les permanences sont momentanément indisponibles." and
-every visitor sees no registration block at all, on **every event page**,
-including events that have no permanences and never will. Run both
-migrations first, in order, or in the same breath as the deploy — do not let
-the code get ahead of them.
+signed-in member sees "Les permanences sont momentanément indisponibles."
+The public-registration side is deliberately silent instead: `lib/public-sessions.ts`
+recognises "undefined function" / "no grant yet" errors (Postgres `42883`,
+`42501`, PostgREST `PGRST202`) as "this feature is not on this database yet"
+rather than an outage, so a visitor sees no "Inscription" section at all —
+the same as before this feature shipped — on every event page, including
+events that have no permanences and never will. Run both migrations first,
+in order, or in the same breath as the deploy — do not let the code get
+ahead of them.
 
 Cycle 4 (the visual cleanup) added no migration at all, so nothing about it
 depends on the schema.
@@ -294,7 +298,11 @@ either.
      down — while the session itself still appears, target and note intact.
    - In `/admin/agenda/[id]/permanences`, generate a range of half-days,
      edit one's target and note, add a member by hand, then delete a
-     half-day and confirm the confirm dialog names what it destroys.
+     half-day and confirm the confirm dialog names what it destroys —
+     **including any visiting archers' registrations**, added by cycle 6:
+     `session_registrations` cascades from the same `event_sessions` row, so
+     deleting a half-day that has been open to the public erases their
+     names, emails, phones and clubs too, not only the member roster.
    - Delete an event that has permanences from `/admin/agenda` and confirm
      the confirm dialog also names the permanences and signups it takes
      with it.
@@ -380,10 +388,19 @@ either.
   looks for is in a different month. Cycle 3 shipped this exact defect in
   its sibling form; the single shared function is what prevents a repeat.
 
-- **Moving off Vercel breaks the contact form's rate limiter.** It keys on the
-  `x-forwarded-for` header, which Vercel sets reliably. On ordinary Node or
-  Docker hosting without a trusted proxy in front, the limiter stops working
-  with no error and no sign anything changed.
+- **Moving off Vercel breaks the contact form's rate limiter — and the
+  external-registration one.** Both key on the `x-forwarded-for` header,
+  which Vercel sets reliably. On ordinary Node or Docker hosting without a
+  trusted proxy in front, the contact limiter (`lib/rate-limit.ts`) simply
+  stops working with no error and no sign anything changed — but
+  `registration-actions.ts` is worse off: it has no such silent-fail
+  fallback, it falls back to the literal string `'inconnu'` for the IP. That
+  is not "no limiting" — it is one shared bucket. Every visitor to the whole
+  site would draw from the same five-per-hour allowance
+  (`lib/registration-rate-limit.ts`), so a handful of legitimate
+  registrations from different people could lock the entire site out of the
+  external-registration feature for an hour. Fine on Vercel today; would not
+  be fine anywhere else.
 
 - **Swapping the hero photo can break accessibility.** The hero text sits over
   the image with a measured worst case of 4.70:1 — above the 4.5:1 minimum, but
@@ -429,7 +446,8 @@ None of these block launch. Listed so nobody rediscovers them from scratch.
   satisfies `gte` on both sides. Only matters for an event engineered to end
   at exactly 00h00 Paris on the 1st; ordinary events (ending mid-afternoon,
   or at 23h59) are unaffected.
-- `contact_rate_limit` rows are never pruned. The table only grows.
+- `contact_rate_limit` rows are never pruned, and neither are
+  `registration_rate_limit`'s. Both tables only grow.
 - `app/admin/layout.tsx` discards the error from its profile lookup. It fails
   safe — a database blip denies access — but the person affected sees "Accès
   réservé" and will assume their account is broken.

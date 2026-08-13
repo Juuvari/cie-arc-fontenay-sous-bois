@@ -34,6 +34,16 @@ describe('registrationEmail', () => {
     expect(text).toContain('Après-midi')
   })
 
+  it('points cancellation at the contact page, not a reply that goes nowhere', () => {
+    // CONTACT_SENDER is onboarding@resend.dev while Resend stays on its
+    // sandbox sender, so a reply to this mail is silently dropped — and
+    // there is no self-service cancellation, so this sentence is the whole
+    // cancellation path. It must not promise a reply will be read.
+    const { text } = registrationEmail(args)
+    expect(text).toContain('/contacts')
+    expect(text).not.toContain('répondez à ce courriel')
+  })
+
   it('never states a price, an hour or an address', () => {
     // This module's own docblock invites the club to rewrite the wording;
     // nothing else guards against a rewrite quietly inventing a detail

@@ -57,10 +57,20 @@ export function RegistrantList({
   eventId,
   eventSlug,
 }: {
-  registrants: Registrant[]
+  // null means "list_session_registrations failed for this session" — a
+  // distinct state from a genuinely empty list. Collapsing the two used to
+  // print "Aucune inscription externe." directly beneath a line reading
+  // "Inscriptions externes — 3/12" from the count query, which had
+  // succeeded: the board saw a self-contradicting card and reasonably
+  // concluded three registrations were lost. See item 4 of the final review.
+  registrants: Registrant[] | null
   eventId: string
   eventSlug: string
 }) {
+  if (registrants === null) {
+    return <p className="mt-2 text-secondaire">Liste momentanément indisponible.</p>
+  }
+
   if (registrants.length === 0) {
     return <p className="mt-2 text-secondaire">Aucune inscription externe.</p>
   }

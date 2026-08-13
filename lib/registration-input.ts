@@ -38,6 +38,19 @@ export function validateRegistration(raw: {
     return { error: 'Un des champs est trop long.' }
   }
 
+  // Only email was regex-checked before this: firstName reaches
+  // registration-email.ts as `Bonjour ${firstName},` in a plain-text body
+  // sent to an address the submitter chose, and nobody else verifies. A
+  // newline there is not cosmetic — it is an injected line in a mail sent
+  // from the club's own domain, to a victim the submitter picked, burning
+  // the club's freshly-earned sender reputation. Every text field gets the
+  // same control-character check .trim() cannot provide: trim only strips
+  // leading/trailing whitespace, never an embedded \n, \r or other control
+  // character in the middle of a value.
+  if (Object.values(input).some((value) => /[\x00-\x1f\x7f]/.test(value))) {
+    return { error: 'Un des champs contient un caractère interdit.' }
+  }
+
   // Same shape as the contact form's check. type="email" only validates in
   // the browser, and a direct POST can send anything.
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) {

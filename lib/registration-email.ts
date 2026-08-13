@@ -1,6 +1,10 @@
 import { Resend } from 'resend'
 import { formatSessionDate, SLOT_LABELS, type Slot } from '@/lib/sessions'
 
+// Same fallback app/robots.ts and app/sitemap.ts already use for the site's
+// own canonical origin.
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.ciedarcfontenaysbois.fr'
+
 /**
  * A SAMPLE the club is expected to rewrite. The wording lives here alone,
  * with no logic in it, so editing the text cannot break the send.
@@ -29,8 +33,15 @@ export function registrationEmail(args: {
       `    ${when}`,
       `    ${slotLabel}`,
       ``,
-      `Pour annuler ou modifier votre inscription, répondez à ce courriel`,
-      `ou contactez la Compagnie d'Arc de Fontenay-sous-Bois.`,
+      // NOT "répondez à ce courriel" — CONTACT_SENDER is
+      // onboarding@resend.dev while Resend stays on its sandbox sender, so
+      // a reply goes nowhere and is silently dropped. There is no
+      // self-service cancellation, which makes this line the entire
+      // cancellation path: it must point somewhere that actually reaches
+      // the club. Pointing at the site's own contact page, rather than
+      // inventing an address, is the one link this codebase can vouch for.
+      `Pour annuler ou modifier votre inscription, contactez la Compagnie`,
+      `d'Arc de Fontenay-sous-Bois : ${SITE_URL}/contacts`,
       ``,
       `À bientôt sur le pas de tir,`,
       `La Compagnie d'Arc de Fontenay-sous-Bois`,

@@ -16,10 +16,12 @@ function RegistrationForm({
   session,
   eventSlug,
   dateHeadingId,
+  full,
 }: {
   session: PublicSession
   eventSlug: string
   dateHeadingId: string
+  full: boolean
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     async (_prev, formData) => (await registerForSession(formData)) ?? {},
@@ -41,6 +43,18 @@ function RegistrationForm({
       </p>
     )
   }
+
+  // The archer who takes the last place must still see her own confirmation
+  // above. Her successful submit calls revalidatePath, the server re-renders
+  // with placesRestantes at 0, and `full` flips true on THIS component's own
+  // next render — but state.confirmed is client state inside this same
+  // component instance, so the check above already returned before we get
+  // here. This branch only ever fires for a caller who never held a
+  // confirmation to begin with: a late visitor loading an already-full
+  // session, or a session closed/deleted between this page's render and her
+  // submit. The parent's own "Complet" line already says so; this component
+  // has nothing to add for her.
+  if (full) return null
 
   return (
     <form
@@ -193,13 +207,21 @@ export function PublicRegistration({
                       : `${session.placesRestantes} place${session.placesRestantes > 1 ? 's' : ''} restante${session.placesRestantes > 1 ? 's' : ''}`}
                   </p>
 
-                  {!full && (
-                    <RegistrationForm
-                      session={session}
-                      eventSlug={eventSlug}
-                      dateHeadingId={dateHeadingId}
-                    />
-                  )}
+                  {/* Mounted unconditionally, `full` and all: this is a
+                      client component, and its useActionState result — a
+                      held confirmation — lives in ITS OWN instance, not the
+                      server-rendered `full` prop. Unmounting it on `full`
+                      (the previous shape) tore down that state the instant
+                      the very submit that earned it flipped the parent's
+                      re-render to "complet" — the archer who took the last
+                      place lost her own confirmation. See item 1 of the
+                      final review and tests/e2e/inscription-externe-derniere-place.spec.ts. */}
+                  <RegistrationForm
+                    session={session}
+                    eventSlug={eventSlug}
+                    dateHeadingId={dateHeadingId}
+                    full={full}
+                  />
                 </li>
               )
             })}

@@ -49,6 +49,34 @@ describe('validateRegistration', () => {
     const result = validateRegistration(good)
     expect('input' in result && result.input.phone).toBe('06 00 00 00 00')
   })
+
+  it.each(['firstName', 'lastName', 'email', 'phone', 'club'] as const)(
+    'refuses an embedded newline in %s',
+    (field) => {
+      // firstName reaches registration-email.ts as `Bonjour ${firstName},`
+      // in a plain-text mail body sent to an address the submitter chose
+      // and nobody verifies. .trim() only strips leading/trailing
+      // whitespace — an embedded \n in the middle of the value survives it
+      // and becomes an injected line in a mail sent from the club's own
+      // domain. Every field gets the same check, not only the one the
+      // email template happens to use today.
+      const result = validateRegistration({
+        ...good,
+        [field]: field === 'email' ? `victime@example.test\nX-Injected: yes` : `Camille\nBonjour,`,
+      })
+      expect('error' in result).toBe(true)
+    },
+  )
+
+  it('refuses a carriage return the same way', () => {
+    const result = validateRegistration({ ...good, firstName: 'Camille\rBonjour,' })
+    expect('error' in result).toBe(true)
+  })
+
+  it('refuses a bare control character that is not whitespace at all', () => {
+    const result = validateRegistration({ ...good, club: 'Club\x07Bell' })
+    expect('error' in result).toBe(true)
+  })
 })
 
 describe('messageFor', () => {

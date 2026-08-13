@@ -65,6 +65,39 @@ describe('loadPublicSessions', () => {
     expect(result).toEqual({ sessions: [], unavailable: false })
   })
 
+  it.each([
+    ['42883', 'undefined_function — the RPC does not exist on this database yet'],
+    ['42501', 'insufficient_privilege — the EXECUTE grant is not applied yet'],
+    ['PGRST202', "PostgREST's own function-not-found-in-schema-cache code"],
+  ])(
+    'treats a %s error as "not deployed", not as an outage',
+    async (code) => {
+      // A deploy that ships this code before migration 0011 makes every one
+      // of these codes possible, and every one of them must render exactly
+      // as an event with no public session — nothing at all — not the
+      // "momentanément indisponibles" outage message. That message on every
+      // public event page, the moment code outruns schema, was the actual
+      // review finding.
+      rpc.mockResolvedValueOnce({ data: null, error: { code, message: 'nope' } })
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      const result = await loadPublicSessions('event-1')
+
+      expect(result).toEqual({ sessions: [], unavailable: false })
+      errorSpy.mockRestore()
+    },
+  )
+
+  it('still reports a real outage as unavailable when the error carries an unrelated code', async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'timeout' } })
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const result = await loadPublicSessions('event-1')
+
+    expect(result).toEqual({ sessions: [], unavailable: true })
+    errorSpy.mockRestore()
+  })
+
   it('applies no filtering of its own', async () => {
     // list_public_sessions' own WHERE carries s.public_registration; a
     // filter added here — on note, on placesRestantes, on anything — would
