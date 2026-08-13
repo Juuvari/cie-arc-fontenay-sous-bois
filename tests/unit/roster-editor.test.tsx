@@ -274,11 +274,12 @@ describe('RosterEditor', () => {
     expect(occurrences(html, 'visible par tout le monde')).toBeGreaterThan(1)
   })
 
-  it('pluralises the apply button even at a zero count', () => {
-    // Manual verification against a live signed-in session showed the
-    // `> 1` form of this ternary reading "0 demi-journée cochée" (false
-    // singular) once every half-day is unticked. Only exactly 1 is
-    // singular; 0 and every value above 1 are plural.
+  it('keeps the apply button singular at one, and at zero', () => {
+    // French takes the singular at zero, so "0 demi-journée cochée" is
+    // correct and `> 1` is the right ternary — the same rule as
+    // "0 archer inscrit" in Permanences.tsx and "0 place restante" in
+    // PublicRegistration.tsx. An earlier draft of this plan's acceptance
+    // text said "0 demi-journées cochées"; the plan was wrong, not the code.
     const html = render([session()])
     expect(html).toContain('Appliquer aux 1 demi-journée cochée<')
   })

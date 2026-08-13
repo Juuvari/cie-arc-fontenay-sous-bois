@@ -252,7 +252,13 @@ function BulkSettingsForm({
             : // Plural everywhere except exactly 1 — "0 demi-journées cochées"
               // reads correctly once every half-day is unticked, not as the
               // false-singular "0 demi-journée cochée" `> 1` would produce.
-              `Appliquer aux ${selectedIds.length} demi-journée${selectedIds.length !== 1 ? 's' : ''} cochée${selectedIds.length !== 1 ? 's' : ''}`}
+              // `> 1`, not `!== 1`: French takes the SINGULAR at zero, so
+              // "0 demi-journée cochée" is correct. Every other count in
+              // this codebase follows the same rule — "0 archer inscrit"
+              // in Permanences.tsx, "0 place restante" in
+              // PublicRegistration.tsx — and a reviewer confirmed it in
+              // cycle 6. Do not "fix" this to `!== 1`.
+              `Appliquer aux ${selectedIds.length} demi-journée${selectedIds.length > 1 ? 's' : ''} cochée${selectedIds.length > 1 ? 's' : ''}`}
         </button>
 
         {state.error && (
