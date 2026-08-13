@@ -2,7 +2,14 @@
 
 import { revalidatePath } from 'next/cache'
 import { createServerClient } from '@/lib/supabase/server'
-import { countSessions, generateSessions, parseSlots, parseTarget, parseWeekdays } from '@/lib/sessions'
+import {
+  countSessions,
+  generateSessions,
+  parsePlaces,
+  parseSlots,
+  parseTarget,
+  parseWeekdays,
+} from '@/lib/sessions'
 
 /**
  * No is_publisher() check anywhere in this file. The write policies on
@@ -102,15 +109,25 @@ export async function updateSession(formData: FormData) {
   const slug = String(formData.get('slug') ?? '')
   const target = parseTarget(formData.get('target'))
   const note = String(formData.get('note') ?? '').trim()
+  const publicRegistration = formData.get('publicRegistration') === 'on'
+  const publicCapacity = parsePlaces(formData.get('publicCapacity'))
 
   if (!sessionId) return { error: 'Permanence inconnue.' }
   if (!Number.isInteger(target) || target < 0) {
     return { error: 'Le nombre de personnes doit être un entier positif.' }
   }
+  if (!Number.isInteger(publicCapacity) || publicCapacity < 0) {
+    return { error: 'Le nombre de places doit être un entier positif.' }
+  }
 
   const { error } = await supabase
     .from('event_sessions')
-    .update({ target, note })
+    .update({
+      target,
+      note,
+      public_registration: publicRegistration,
+      public_capacity: publicCapacity,
+    })
     .eq('id', sessionId)
 
   if (error) {
@@ -186,6 +203,49 @@ export async function removeMemberFromSession(formData: FormData) {
   if (error) {
     console.error('removeMemberFromSession failed:', error)
     return { error: 'Retrait impossible.' }
+  }
+
+  revalidateRoster(eventId, slug)
+  return { error: null }
+}
+
+/** A visiting archer who phones to cancel is removed here; their place returns to the pool. */
+export async function deleteRegistration(formData: FormData) {
+  const supabase = await createServerClient()
+
+  const registrationId = String(formData.get('registrationId') ?? '')
+  const eventId = String(formData.get('eventId') ?? '')
+  const slug = String(formData.get('slug') ?? '')
+  if (!registrationId) return { error: 'Inscription inconnue.' }
+
+  // An RPC, not a direct .delete(). Task 1 established that `authenticated`
+  // holds NO grant at all on session_registrations — the table is reachable
+  // only through security-definer functions, so that a publisher's PostgREST
+  // session cannot read every visiting archer's name, email and phone across
+  // every session. A `.delete()` here would fail with permission denied.
+  //
+  // (The first draft of this plan kept a direct delete behind a publisher
+  // DELETE policy with no SELECT policy. That silently deletes ZERO rows: a
+  // SELECT *policy*, not merely the grant, is required for the row scan a
+  // DELETE's WHERE performs. Verified at the raw-SQL level, below PostgREST.)
+  //
+  // cancel_registration checks is_publisher() itself, so there is no
+  // membership check here — the same stance as every other action in this
+  // file.
+  const { data, error } = await supabase.rpc('cancel_registration', {
+    p_registration_id: registrationId,
+  })
+
+  if (error) {
+    console.error('deleteRegistration failed:', error)
+    return { error: 'Suppression impossible.' }
+  }
+
+  // false means either "not a publisher" or "no such row". Both are the same
+  // answer to the caller, deliberately: a non-publisher must not learn
+  // whether a registration id exists.
+  if (data !== true) {
+    return { error: 'Suppression impossible.' }
   }
 
   revalidateRoster(eventId, slug)

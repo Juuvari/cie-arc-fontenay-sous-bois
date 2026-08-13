@@ -34,14 +34,19 @@ export function DeleteEventButton({ id, title }: { id: string; title: string }) 
         // difference between a confirmation and a speed bump.
         //
         // event_sessions references events with `on delete cascade`
-        // (0010_session_rosters.sql), and session_signups cascades from
-        // there — so deleting an event also destroys every permanence and
-        // every member's signup beneath it. The confirm must say so, the
-        // same rule RosterEditor.tsx already follows for a single session.
+        // (0010_session_rosters.sql), and both session_signups AND
+        // session_registrations cascade from there (0011_external_registration.sql)
+        // — so deleting an event also destroys every permanence, every
+        // member's signup, AND every visiting archer's registration (name,
+        // email, phone, club) beneath it. The confirm must say so: this
+        // dialog is also the club's documented retention mechanism
+        // (docs/HANDOFF.md, "How long may a visiting archer's ... be kept?"),
+        // so the one person deciding to run it must know who it affects.
+        // Same rule RosterEditor.tsx already follows for a single session.
         onClick={(e) => {
           if (
             !confirm(
-              `Supprimer définitivement « ${title} » ? Cela supprime aussi ses permanences et les inscriptions des membres.`,
+              `Supprimer définitivement « ${title} » ? Cela supprime aussi ses permanences, les inscriptions des membres et les inscriptions des archers visiteurs.`,
             )
           )
             e.preventDefault()

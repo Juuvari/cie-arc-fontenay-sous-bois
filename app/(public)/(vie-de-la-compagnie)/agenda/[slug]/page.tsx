@@ -4,6 +4,8 @@ import { loadRoster } from '@/lib/rosters'
 import { formatParisWhen } from '@/lib/paris-time'
 import { renderTipTap } from '@/lib/tiptap/render'
 import { Permanences } from '@/components/agenda/Permanences'
+import { loadPublicSessions } from '@/lib/public-sessions'
+import { PublicRegistration } from '@/components/agenda/PublicRegistration'
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -26,8 +28,15 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
   // Runs after the 404 check, so an event the caller may not see costs no
   // second query. loadRoster returns an empty list for anyone RLS refuses,
   // and Permanences renders nothing for an empty list — there is no
-  // visibility check on this path and there must not be one.
-  const { sessions, viewerId, unavailable } = await loadRoster(event.id)
+  // visibility check on this path and there must not be one. Run alongside
+  // loadPublicSessions rather than after it: for a signed-in member both
+  // calls do real work, and there is no dependency between them.
+  const [{ sessions, viewerId, unavailable }, publicSessionsResult] = await Promise.all([
+    loadRoster(event.id),
+    // Called for everyone, including anonymous visitors: execute on
+    // list_public_sessions is granted to anon, and it returns only counts.
+    loadPublicSessions(event.id),
+  ])
 
   return (
     <article className="prose-club mx-auto max-w-2xl py-8">
@@ -46,6 +55,12 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
         viewerId={viewerId}
         eventSlug={event.slug}
         unavailable={unavailable}
+      />
+
+      <PublicRegistration
+        sessions={publicSessionsResult.sessions}
+        eventSlug={event.slug}
+        unavailable={publicSessionsResult.unavailable}
       />
     </article>
   )

@@ -3,6 +3,7 @@ import {
   countSessions,
   formatSessionDate,
   generateSessions,
+  parsePlaces,
   parseSlots,
   parseTarget,
   parseWeekdays,
@@ -222,6 +223,33 @@ describe('parseTarget', () => {
 
   it('trims surrounding whitespace off an otherwise ordinary value', () => {
     expect(parseTarget(' 3 ')).toBe(3)
+  })
+})
+
+describe('parsePlaces', () => {
+  it('defaults to 0 when the field is entirely absent from the form', () => {
+    expect(parsePlaces(null)).toBe(0)
+  })
+
+  it('defaults a cleared field to 0', () => {
+    // Unlike parseTarget, a blank "Places" box means "no public places" —
+    // defaulting it to 1 would open a session to the public by accident.
+    expect(parsePlaces('')).toBe(0)
+  })
+
+  it('defaults a whitespace-only field to 0', () => {
+    // Number(' ') is 0, so trimming first doesn't change the outcome here —
+    // but it is what makes that 0 intentional rather than a coincidence of
+    // JS numeric coercion, matching parseTarget's own reasoning.
+    expect(parsePlaces(' ')).toBe(0)
+  })
+
+  it('reads a genuine 0 as 0', () => {
+    expect(parsePlaces('0')).toBe(0)
+  })
+
+  it('parses an ordinary value', () => {
+    expect(parsePlaces('12')).toBe(12)
   })
 })
 

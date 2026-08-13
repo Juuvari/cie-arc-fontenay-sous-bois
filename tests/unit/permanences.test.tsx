@@ -15,6 +15,9 @@ function session(overrides: Partial<RosterSession> = {}): RosterSession {
     note: '',
     memberIds: [],
     memberNames: [],
+    publicRegistration: false,
+    publicCapacity: 0,
+    registrationCount: 0,
     ...overrides,
   }
 }
@@ -171,6 +174,76 @@ describe('Permanences', () => {
       />,
     )
     expect(html).toContain('accueil à partir de 9h')
+  })
+
+  it('says nothing about external registration on a members-only session', () => {
+    const html = renderToStaticMarkup(
+      <Permanences sessions={[session()]} viewerId={VIEWER} eventSlug="prix-general" />,
+    )
+    expect(html).not.toContain('archer')
+  })
+
+  it('shows the count line, worded in French, when the session is open to the public', () => {
+    // "No detail" beyond the count is not something this component could
+    // fail to prove either way — RosterSession carries no registrant name,
+    // email or phone for it to leak, only the aggregate registrationCount.
+    // The property that actually matters — the count line's presence
+    // tracks publicRegistration, not just some wording that happens to
+    // exist right now — is covered separately below.
+    const html = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: true, publicCapacity: 12, registrationCount: 3 })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    expect(html).toContain('3 archers inscrits')
+  })
+
+  it('the count line appears when the session is open, and survives closing it while registrants remain', () => {
+    // Un-ticking "Ouvert au public" does not remove existing registrants —
+    // the members staffing this half-day still need to know visiting
+    // archers are coming. The gate is `publicRegistration ||
+    // registrationCount > 0`, the same fix f97277f applied on the admin
+    // screen: a session that is open shows the line, and a session that
+    // has since been closed but still carries registrants must keep
+    // showing it too.
+    const registrationCount = 3
+    const open = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: true, publicCapacity: 12, registrationCount })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    const closedWithRegistrants = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: false, publicCapacity: 12, registrationCount })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    // Matched against "N archer", not the bare digit — registrationCount=3
+    // also appears inside unrelated Tailwind classes like "mt-3", so a bare
+    // `toContain('3')` would pass or fail for reasons that have nothing to
+    // do with the gate.
+    expect(open).toContain(`${registrationCount} archer`)
+    expect(closedWithRegistrants).toContain(`${registrationCount} archer`)
+  })
+
+  it('the count line does not appear for a session that is closed and has never had a registrant', () => {
+    // The other half of the gate: an ordinary members-only permanence
+    // (range gardening, for instance), never opened and never registered
+    // against, must still show nothing — this is not a blanket "always
+    // show the line" regression.
+    const html = renderToStaticMarkup(
+      <Permanences
+        sessions={[session({ publicRegistration: false, publicCapacity: 0, registrationCount: 0 })]}
+        viewerId={VIEWER}
+        eventSlug="prix-general"
+      />,
+    )
+    expect(html).not.toContain('archer')
   })
 
   it('uses no brass label on the parchment-2 surface', () => {

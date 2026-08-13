@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RosterEditor } from '@/components/admin/RosterEditor'
+import type { Registrant } from '@/components/admin/RegistrantList'
 import type { RosterSession } from '@/lib/rosters'
 
 const EVENT_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const EVENT_SLUG = 'prix-general'
 const SIGNED_UP = '11111111-1111-1111-1111-111111111111'
 const AVAILABLE = '22222222-2222-2222-2222-222222222222'
+const REGISTRANT_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
 
 function session(overrides: Partial<RosterSession> = {}): RosterSession {
   return {
@@ -17,11 +19,18 @@ function session(overrides: Partial<RosterSession> = {}): RosterSession {
     note: '',
     memberIds: [SIGNED_UP],
     memberNames: ['Membre Inscrit'],
+    publicRegistration: false,
+    publicCapacity: 0,
+    registrationCount: 0,
     ...overrides,
   }
 }
 
-function render(sessions: RosterSession[], unavailable = false) {
+function render(
+  sessions: RosterSession[],
+  unavailable = false,
+  registrants: Record<string, Registrant[] | null> = {},
+) {
   return renderToStaticMarkup(
     <RosterEditor
       eventId={EVENT_ID}
@@ -30,6 +39,7 @@ function render(sessions: RosterSession[], unavailable = false) {
       sessions={sessions}
       unavailable={unavailable}
       members={[{ id: AVAILABLE, displayName: 'Membre Disponible' }]}
+      registrants={registrants}
     />,
   )
 }
@@ -101,5 +111,112 @@ describe('RosterEditor', () => {
   it('shows the real count when available', () => {
     const html = render([session()])
     expect(html).toContain('1 demi-journée')
+  })
+
+  it('names the public-registration fields the updateSession action reads, by exact name', () => {
+    const html = render([session()])
+    expect(html).toContain('name="publicRegistration"')
+    expect(html).toContain('name="publicCapacity"')
+  })
+
+  it('renders the current value of every editable field, not just the field names', () => {
+    // A dropped defaultValue/defaultChecked (target, note, publicCapacity,
+    // publicRegistration) fails silently at runtime: the box renders blank
+    // or unchecked, a publisher saves without noticing, and parsePlaces('')
+    // / parseTarget('') overwrite the real value with the field's default.
+    // Field-name assertions alone don't catch that — only the rendered
+    // value does.
+    const html = render([
+      session({
+        target: 3,
+        note: 'clés chez le trésorier',
+        publicRegistration: true,
+        publicCapacity: 5,
+      }),
+    ])
+    expect(html).toContain('value="3"')
+    expect(html).toContain('clés chez le trésorier')
+    expect(html).toContain('value="5"')
+    const start = html.indexOf('name="publicRegistration"')
+    expect(start).toBeGreaterThan(-1)
+    const tag = html.slice(start, html.indexOf('>', start))
+    expect(tag).toContain('checked')
+  })
+
+  it('leaves the checkbox unchecked when the session is not open to the public', () => {
+    // A blanket "html has no 'checked'" would be wrong here: the generator
+    // form's own Matin/Après-midi checkboxes are defaultChecked
+    // unconditionally, so this looks only at the publicRegistration input's
+    // own tag.
+    const html = render([session({ publicRegistration: false })])
+    const start = html.indexOf('name="publicRegistration"')
+    expect(start).toBeGreaterThan(-1)
+    const tag = html.slice(start, html.indexOf('>', start))
+    expect(tag).not.toContain('checked')
+  })
+
+  it('names the hidden field the deleteRegistration action reads, for a public session with a registrant', () => {
+    const registrant: Registrant = {
+      id: REGISTRANT_ID,
+      firstName: 'Alex',
+      lastName: 'Martin',
+      email: 'alex.martin@example.com',
+      phone: '0600000000',
+      club: 'Club Voisin',
+      createdAt: '2026-05-01T10:00:00.000Z',
+    }
+    const html = render(
+      [session({ publicRegistration: true, publicCapacity: 5, registrationCount: 1 })],
+      false,
+      { [session().id]: [registrant] },
+    )
+    expect(html).toContain('name="registrationId"')
+    expect(html).toContain(`value="${REGISTRANT_ID}"`)
+  })
+
+  it('shows nothing about external registration when the session was never opened', () => {
+    const html = render([session()])
+    expect(html).not.toContain('Inscriptions externes')
+    expect(html).not.toContain('Cette demi-journée est fermée')
+  })
+
+  it('keeps a closed session’s registrants visible, with an explanatory line and the cancel control', () => {
+    // The brief's core requirement: un-ticking "Ouvert au public" must not
+    // strand real people invisibly. Registrations are never deleted by
+    // closing a session, so the board must still see who they are and
+    // still be able to cancel them.
+    const registrant: Registrant = {
+      id: REGISTRANT_ID,
+      firstName: 'Alex',
+      lastName: 'Martin',
+      email: 'alex.martin@example.com',
+      phone: '0600000000',
+      club: 'Club Voisin',
+      createdAt: '2026-05-01T10:00:00.000Z',
+    }
+    const closed = session({ publicRegistration: false, publicCapacity: 4, registrationCount: 1 })
+    const html = render([closed], false, { [closed.id]: [registrant] })
+    expect(html).toContain('Cette demi-journée est fermée, mais 1 inscription subsiste.')
+    expect(html).toContain('Alex Martin')
+    expect(html).toContain('aria-label="Retirer Alex Martin"')
+  })
+
+  it('pluralises the closed-session notice for more than one surviving registration', () => {
+    const closed = session({ publicRegistration: false, publicCapacity: 4, registrationCount: 2 })
+    const html = render([closed])
+    expect(html).toContain('2 inscriptions subsistent')
+  })
+
+  it('shows "list unavailable" rather than "no registrations" when the fetch failed for one session', () => {
+    // The item-4 review finding: a failed list_session_registrations call
+    // used to be passed down as [], which RegistrantList renders as "Aucune
+    // inscription externe." directly beneath "Inscriptions externes —
+    // 3/12" from a query that succeeded — a self-contradicting card. Null
+    // must read as its own distinct, honest message instead.
+    const open = session({ publicRegistration: true, publicCapacity: 12, registrationCount: 3 })
+    const html = render([open], false, { [open.id]: null })
+    expect(html).toContain('Inscriptions externes — 3/12')
+    expect(html).toContain('Liste momentanément indisponible.')
+    expect(html).not.toContain('Aucune inscription externe.')
   })
 })

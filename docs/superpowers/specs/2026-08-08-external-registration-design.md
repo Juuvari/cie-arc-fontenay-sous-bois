@@ -300,8 +300,13 @@ no public session is untouched. Per session: the date in French, the slot, the
 note, and places remaining. A full session shows "complet" and no form.
 
 The form asks prénom, nom, email, téléphone, club — all required — plus the
-honeypot, plus one line of French stating the purpose and that the details are
-deleted after the event.
+honeypot, plus one line of French stating the purpose of the details and how
+to have them removed. **Corrected after the spec was written:** the shipped
+copy does not promise automatic deletion after the event — there is no such
+mechanism — it says the details serve only this event's organisation and
+invites the archer to write in to have them removed. Deletion in practice
+happens when the board deletes the past event itself (§9's retention
+answer), an action the archer cannot see or trigger.
 
 On success the page names the date and slot back in words: *"samedi 16 mai
 2026, matin"*. **That on-screen confirmation is what the archer can actually

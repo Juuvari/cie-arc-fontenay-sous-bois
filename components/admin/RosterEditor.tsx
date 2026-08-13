@@ -10,6 +10,7 @@ import {
   removeMemberFromSession,
   updateSession,
 } from '@/app/admin/agenda/permanences-actions'
+import { RegistrantList, type Registrant } from '@/components/admin/RegistrantList'
 
 type FormState = { error?: string | null }
 
@@ -163,11 +164,13 @@ function SessionCard({
   eventId,
   eventSlug,
   members,
+  registrants,
 }: {
   session: RosterSession
   eventId: string
   eventSlug: string
   members: { id: string; displayName: string }[]
+  registrants: Registrant[] | null
 }) {
   const [updateState, updateFormAction, updatePending] = useActionState<FormState, FormData>(
     async (_prev, formData) => {
@@ -220,6 +223,24 @@ function SessionCard({
             className="mt-1 w-full rounded-sm border p-2"
           />
         </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="publicRegistration"
+            defaultChecked={session.publicRegistration}
+          />
+          <span className="label-caps text-foret">Ouvert au public</span>
+        </label>
+        <label className="block">
+          <span className="label-caps block text-foret">Places</span>
+          <input
+            type="number"
+            name="publicCapacity"
+            min={0}
+            defaultValue={session.publicCapacity}
+            className="mt-1 w-20 rounded-sm border p-2"
+          />
+        </label>
         <button
           type="submit"
           disabled={updatePending}
@@ -229,6 +250,30 @@ function SessionCard({
         </button>
       </form>
       {updateState.error && <p role="alert" className="mt-1 text-alerte">{updateState.error}</p>}
+
+      <p className="mt-2 text-secondaire">
+        Ouvrir au public rend la note de cette demi-journée visible par tout le monde.
+      </p>
+
+      {(session.publicRegistration || session.registrationCount > 0) && (
+        <>
+          <p className="mt-3 label-caps text-foret">
+            Inscriptions externes — {session.registrationCount}/{session.publicCapacity}
+          </p>
+          {!session.publicRegistration && (
+            // Un-ticking the box does not remove existing registrants — the
+            // board still needs to see and, if necessary, cancel them. This
+            // line is what keeps that state legible instead of silently
+            // hidden, since the checkbox above now reads unchecked.
+            <p className="mt-1 text-secondaire">
+              Cette demi-journée est fermée, mais {session.registrationCount} inscription
+              {session.registrationCount > 1 ? 's' : ''} subsiste
+              {session.registrationCount > 1 ? 'nt' : ''}.
+            </p>
+          )}
+          <RegistrantList registrants={registrants} eventId={eventId} eventSlug={eventSlug} />
+        </>
+      )}
 
       <p className="mt-3 label-caps text-foret">
         Inscrits — {session.memberIds.length}/{session.target}
@@ -282,10 +327,15 @@ function SessionCard({
           type="submit"
           disabled={deletePending}
           className="label-caps text-sauge underline disabled:opacity-60"
+          // "et ses inscriptions" alone was ambiguous between the member
+          // roster and any visiting archers' registrations, and this
+          // session cascades both away. Name them separately so the board
+          // knows this also erases external archers' names, emails,
+          // phones and clubs, not only members' signups.
           onClick={(e) => {
             if (
               !confirm(
-                `Supprimer la demi-journée du ${formatSessionDate(session.sessionDate)} (${SLOT_LABELS[session.slot]}) et ses inscriptions ?`,
+                `Supprimer la demi-journée du ${formatSessionDate(session.sessionDate)} (${SLOT_LABELS[session.slot]}) et les inscriptions des membres et des archers visiteurs ?`,
               )
             ) {
               e.preventDefault()
@@ -307,6 +357,7 @@ export function RosterEditor({
   sessions,
   unavailable,
   members,
+  registrants,
 }: {
   eventId: string
   eventSlug: string
@@ -314,6 +365,11 @@ export function RosterEditor({
   sessions: RosterSession[]
   unavailable: boolean
   members: { id: string; displayName: string }[]
+  // null under a session's id means its list_session_registrations call
+  // failed — a genuine "could not load", distinct from a session that was
+  // never fetched at all (no key present, meaning it needs no registrants)
+  // and from a session that was fetched and came back genuinely empty ([]).
+  registrants: Record<string, Registrant[] | null>
 }) {
   return (
     <>
@@ -348,6 +404,13 @@ export function RosterEditor({
             eventId={eventId}
             eventSlug={eventSlug}
             members={members}
+            // Deliberately not `?? []`: that would collapse an explicit
+            // null (the fetch failed) into the same empty array as a
+            // session that was never fetched at all, reintroducing the
+            // exact conflation this fix removes. Only a genuinely absent
+            // key — a session that needed no registrant fetch — falls back
+            // to [].
+            registrants={session.id in registrants ? registrants[session.id] : []}
           />
         ))}
       </ul>

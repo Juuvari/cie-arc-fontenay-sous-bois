@@ -10,6 +10,9 @@ export type RosterSession = {
   note: string
   memberIds: string[]
   memberNames: string[]
+  publicRegistration: boolean
+  publicCapacity: number
+  registrationCount: number
 }
 
 /**
@@ -62,6 +65,9 @@ export async function loadRoster(
     note: row.note,
     memberIds: row.member_ids ?? [],
     memberNames: row.member_names ?? [],
+    publicRegistration: row.public_registration,
+    publicCapacity: row.public_capacity,
+    registrationCount: row.registration_count,
   }))
 
   return { sessions, viewerId, unavailable: false }

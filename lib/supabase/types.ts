@@ -171,6 +171,8 @@ export type Database = {
           event_id: string
           id: string
           note: string
+          public_capacity: number
+          public_registration: boolean
           session_date: string
           slot: string
           target: number
@@ -180,6 +182,8 @@ export type Database = {
           event_id: string
           id?: string
           note?: string
+          public_capacity?: number
+          public_registration?: boolean
           session_date: string
           slot: string
           target?: number
@@ -189,6 +193,8 @@ export type Database = {
           event_id?: string
           id?: string
           note?: string
+          public_capacity?: number
+          public_registration?: boolean
           session_date?: string
           slot?: string
           target?: number
@@ -454,6 +460,65 @@ export type Database = {
           },
         ]
       }
+      registration_rate_limit: {
+        Row: {
+          created_at: string
+          hashed_ip: string
+          id: string
+        }
+        Insert: {
+          created_at?: string
+          hashed_ip: string
+          id?: string
+        }
+        Update: {
+          created_at?: string
+          hashed_ip?: string
+          id?: string
+        }
+        Relationships: []
+      }
+      session_registrations: {
+        Row: {
+          club: string
+          created_at: string
+          email: string
+          first_name: string
+          id: string
+          last_name: string
+          phone: string
+          session_id: string
+        }
+        Insert: {
+          club: string
+          created_at?: string
+          email: string
+          first_name: string
+          id?: string
+          last_name: string
+          phone: string
+          session_id: string
+        }
+        Update: {
+          club?: string
+          created_at?: string
+          email?: string
+          first_name?: string
+          id?: string
+          last_name?: string
+          phone?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_registrations_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "event_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       session_signups: {
         Row: {
           created_at: string
@@ -511,6 +576,10 @@ export type Database = {
       assert_admin: { Args: never; Returns: undefined }
       assert_member_exists: { Args: { target: string }; Returns: undefined }
       assert_not_last_admin: { Args: { target: string }; Returns: undefined }
+      cancel_registration: {
+        Args: { p_registration_id: string }
+        Returns: boolean
+      }
       is_admin: { Args: never; Returns: boolean }
       is_approved_member: { Args: never; Returns: boolean }
       is_publisher: { Args: never; Returns: boolean }
@@ -532,9 +601,22 @@ export type Database = {
           member_ids: string[]
           member_names: string[]
           note: string
+          public_capacity: number
+          public_registration: boolean
+          registration_count: number
           session_date: string
           slot: string
           target: number
+        }[]
+      }
+      list_public_sessions: {
+        Args: { p_event_id: string }
+        Returns: {
+          id: string
+          note: string
+          places_restantes: number
+          session_date: string
+          slot: string
         }[]
       }
       list_series_exceptions: {
@@ -543,6 +625,29 @@ export type Database = {
           cancelled_on: string
           reason: string
         }[]
+      }
+      list_session_registrations: {
+        Args: { p_session_id: string }
+        Returns: {
+          club: string
+          created_at: string
+          email: string
+          first_name: string
+          id: string
+          last_name: string
+          phone: string
+        }[]
+      }
+      register_for_session: {
+        Args: {
+          p_club: string
+          p_email: string
+          p_first_name: string
+          p_last_name: string
+          p_phone: string
+          p_session_id: string
+        }
+        Returns: Json
       }
       reinstate_member: { Args: { target: string }; Returns: undefined }
       set_member_role: {
