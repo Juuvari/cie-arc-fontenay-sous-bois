@@ -304,8 +304,11 @@ either.
      deleting a half-day that has been open to the public erases their
      names, emails, phones and clubs too, not only the member roster.
    - Delete an event that has permanences from `/admin/agenda` and confirm
-     the confirm dialog also names the permanences and signups it takes
-     with it.
+     the confirm dialog names the permanences, the members' signups **and
+     the visiting archers' registrations** it takes with it. This is the
+     dialog that matters most: §4 makes deleting a past event the club's
+     retention mechanism, so this is the one confirmation a board member
+     reads before erasing strangers' personal data.
 
    Also added by cycle 5: four questions the club has not yet answered
    (spec §9). None of them block launch — the schema holds whatever the
@@ -330,7 +333,14 @@ either.
 
    - Tick "Ouvert au public" on a half-day with a places number, open that
      event's page signed out, and confirm an "Inscription" block appears
-     with a form for that half-day.
+     with a form for that half-day. **If nothing at all appears, wait a
+     minute and reload before concluding the migration failed.** PostgREST
+     caches the database schema, and for a short window after
+     `npx supabase db push` it does not yet know the new function. The site
+     deliberately renders nothing rather than an error in that case — it
+     cannot tell "not deployed yet" from "this event has no public
+     sessions", and a false "momentanément indisponibles" on every event
+     page would be worse. It heals itself; no action is needed.
    - Register through that form and see a confirmation naming the date and
      half-day; try the same email again and see "Vous êtes déjà inscrit…";
      fill every place and see "Complet" with no form.

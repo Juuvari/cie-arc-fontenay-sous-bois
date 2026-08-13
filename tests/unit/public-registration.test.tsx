@@ -118,9 +118,16 @@ describe('PublicRegistration', () => {
     // once already.
     const html = render([session()])
     expect(html).toContain(
-      'Vos coordonnées ne servent qu’à l’organisation de cet événement. Pour les faire supprimer, écrivez-nous.',
+      'Vos coordonnées ne servent qu’à l’organisation de cet événement. Pour les faire supprimer,',
     )
     expect(html).not.toContain('supprimées après')
+
+    // "écrivez-nous" is the only route an archer has — there is no
+    // self-service cancellation — so it must lead somewhere. An instruction
+    // to get in touch that links nowhere is the same defect as the email's
+    // "répondez à ce courriel" pointing at an unmonitored sandbox sender.
+    expect(html).toContain('href="/contacts"')
+    expect(html).toContain('écrivez-nous')
   })
 
   it('gives each session its own accessible names, not a shared one', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll } from 'vitest'
+import { describe, expect, it, beforeAll, afterAll } from 'vitest'
 import {
   anonClient,
   assertLocalSupabase,
@@ -96,6 +96,27 @@ async function seed() {
 }
 
 beforeAll(seed)
+
+/**
+ * Delete this file's events, which cascade to their sessions, signups and
+ * registrations.
+ *
+ * Not housekeeping — it is load-bearing across suites. Every event seeded
+ * here is `visibility: 'public'` and starts a week out, and the homepage
+ * renders only the NEXT THREE upcoming public events. Left behind, these
+ * three fill that list completely, and `tests/e2e/agenda.spec.ts`'s
+ * "the homepage lists an upcoming public event" then fails looking for its
+ * own fixture — for anyone who runs `npm test` before `npm run test:e2e`
+ * without a `db reset` between them. The failure appears in a file this
+ * cycle never touched, which is exactly why it cost an hour to place.
+ *
+ * `tests/rls/events.test.ts` has the same debt and leaves one such event;
+ * one fits under the limit of three, so it never showed. Four does not.
+ */
+afterAll(async () => {
+  assertLocalSupabase()
+  await serviceClient().from('events').delete().like('slug', 'prix-general-inscription%')
+})
 
 /**
  * Every registration goes through the function; nothing inserts directly.

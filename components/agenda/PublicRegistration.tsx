@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import Link from 'next/link'
 import { formatSessionDate, SLOT_LABELS } from '@/lib/sessions'
 import type { PublicSession } from '@/lib/public-sessions'
 import { registerForSession } from '@/app/(public)/(vie-de-la-compagnie)/agenda/registration-actions'
@@ -229,7 +230,11 @@ export function PublicRegistration({
 
           <p className="mt-4 text-secondaire">
             Vos coordonnées ne servent qu’à l’organisation de cet événement. Pour
-            les faire supprimer, écrivez-nous.
+            les faire supprimer,{' '}
+            <Link href="/contacts" className="underline">
+              écrivez-nous
+            </Link>
+            .
           </p>
         </>
       )}
