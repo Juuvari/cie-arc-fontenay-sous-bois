@@ -147,6 +147,11 @@ describe('RosterEditor', () => {
     // lastIndexOf, not indexOf: the bulk-apply bar's own (always-unchecked)
     // publicRegistration checkbox now renders before the session card's, so
     // the first occurrence in the document is no longer the one under test.
+    // The occurrences() check is what stops lastIndexOf from quietly
+    // falling back to the bulk bar's box if the card's own checkbox were
+    // ever deleted — both assertions would otherwise still pass on a box
+    // that no longer exists.
+    expect(occurrences(html, 'name="publicRegistration"')).toBe(2)
     const start = html.lastIndexOf('name="publicRegistration"')
     expect(start).toBeGreaterThan(-1)
     const tag = html.slice(start, html.indexOf('>', start))
@@ -159,6 +164,11 @@ describe('RosterEditor', () => {
     // unconditionally, so this looks only at the publicRegistration input's
     // own tag.
     const html = render([session({ publicRegistration: false })])
+    // Pinning the count, not just lastIndexOf's result: without it, deleting
+    // the card's own publicRegistration checkbox would leave lastIndexOf
+    // falling back to the bulk bar's (always-unchecked) box, and both
+    // assertions below would still pass on a control that no longer exists.
+    expect(occurrences(html, 'name="publicRegistration"')).toBe(2)
     const start = html.lastIndexOf('name="publicRegistration"')
     expect(start).toBeGreaterThan(-1)
     const tag = html.slice(start, html.indexOf('>', start))
@@ -246,15 +256,28 @@ describe('RosterEditor', () => {
   it('ticks every half-day by default, one hidden id per session', () => {
     const html = render([session({ id: SESSION_ONE }), session({ id: SESSION_TWO })])
     expect(occurrences(html, 'name="sessionIds"')).toBe(2)
-    expect(html).toContain(`value="${SESSION_ONE}"`)
-    expect(html).toContain(`value="${SESSION_TWO}"`)
+    // toContain(`value="${SESSION_ONE}"`) alone would pass even if the bulk
+    // form's hidden sessionIds inputs carried the wrong value, because each
+    // session's own card independently renders its id four more times (as
+    // sessionId, in the update/add-member/delete/remove-member forms — the
+    // default session() fixture has one signed-up member, so
+    // RemoveMemberForm's own hidden sessionId is among these). Pinning the
+    // count — one from the bulk form plus four from the card — is what
+    // actually proves the bulk form's own hidden input holds the right id.
+    expect(occurrences(html, `value="${SESSION_ONE}"`)).toBe(5)
+    expect(occurrences(html, `value="${SESSION_TWO}"`)).toBe(5)
   })
 
   it('counts the ticked half-days on the apply button', () => {
     const html = render([session({ id: SESSION_ONE }), session({ id: SESSION_TWO })])
     // With thirty cards a selection cannot be seen at a glance, and a bulk
     // write that touches more than intended is this feature's whole risk.
-    expect(html).toContain('2 demi-journées')
+    // Anchored on the apply button's own text, not just "2 demi-journées"
+    // anywhere in the document — the section heading above the bulk bar
+    // renders that exact string from sessions.length regardless of whether
+    // the apply button exists at all, so a bare toContain here would still
+    // pass with the whole bulk bar deleted.
+    expect(html).toContain('Appliquer aux 2 demi-journées cochées<')
   })
 
   it('carries an appliquer checkbox for each of the four settings', () => {
@@ -274,12 +297,41 @@ describe('RosterEditor', () => {
     expect(occurrences(html, 'visible par tout le monde')).toBeGreaterThan(1)
   })
 
-  it('keeps the apply button singular at one, and at zero', () => {
-    // French takes the singular at zero, so "0 demi-journée cochée" is
-    // correct and `> 1` is the right ternary — the same rule as
-    // "0 archer inscrit" in Permanences.tsx and "0 place restante" in
-    // PublicRegistration.tsx. An earlier draft of this plan's acceptance
-    // text said "0 demi-journées cochées"; the plan was wrong, not the code.
+  it('disables the apply button and names the limit once selection exceeds it', () => {
+    // updateSessions (permanences-actions.ts) refuses outright above
+    // MAX_BULK_UPDATE_SESSIONS (200) — a hard PostgREST query-string-length
+    // bound, not a preference. Every half-day is ticked by default, so an
+    // event that has generated more than 200 must not hand a publisher a
+    // submit button that the server will certainly reject; the message also
+    // has to say how many is too many, since "tick fewer" is meaningless
+    // without a number.
+    const sessions = Array.from({ length: 201 }, (_, index) =>
+      session({
+        id: `ffffffff-ffff-ffff-ffff-${String(index).padStart(12, '0')}`,
+        sessionDate: '2026-01-01',
+      }),
+    )
+    const html = render(sessions)
+    expect(html).toContain('Trop de demi-journées sélectionnées (201)')
+    expect(html).toContain('200')
+    const start = html.indexOf('Appliquer aux 201')
+    expect(start).toBeGreaterThan(-1)
+    const buttonStart = html.lastIndexOf('<button', start)
+    const tag = html.slice(buttonStart, html.indexOf('>', buttonStart))
+    expect(tag).toContain('disabled')
+  })
+
+  it('keeps the apply button singular at one', () => {
+    // French takes the singular at zero too, so `> 1` is the right ternary
+    // and "0 demi-journée cochée" (not "…cochées") is correct — the same
+    // rule Permanences.tsx's inscrit/inscrits count and
+    // PublicRegistration.tsx's place(s) restante(s) both already follow.
+    // An earlier draft of this plan's acceptance text said "0 demi-journées
+    // cochées"; the plan was wrong, not the code. Only the "at one" case is
+    // asserted here — this file is server-render only and excluded starts
+    // empty, so nothing here can actually untick a half-day to reach zero.
+    // That is a limit of this test file, closed by Task 3's end-to-end
+    // coverage, not something asserted (falsely) here.
     const html = render([session()])
     expect(html).toContain('Appliquer aux 1 demi-journée cochée<')
   })

@@ -20,6 +20,17 @@ export const SLOT_LABELS: Record<Slot, string> = {
   apres_midi: 'Après-midi',
 }
 
+// Above this many ids, updateSessions (app/admin/agenda/permanences-actions.ts)
+// refuses the bulk write outright: supabase-js's .in('id', ids) becomes a
+// PostgREST query-string filter on the PATCH request, one uuid at roughly 43
+// bytes once URL-encoded, and a larger list risks a request line reverse
+// proxies reject. Declared here rather than in permanences-actions.ts (a
+// 'use server' file, which may only export async functions) so the one
+// number backs both the server's hard refusal and the client's own cap —
+// RosterEditor.tsx disables the apply button above this count instead of
+// letting a publisher submit something the server will certainly reject.
+export const MAX_BULK_UPDATE_SESSIONS = 200
+
 /** matin always before apres_midi, whatever order the caller supplied. */
 const SLOT_ORDER: Slot[] = ['matin', 'apres_midi']
 

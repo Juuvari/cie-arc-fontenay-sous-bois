@@ -1,7 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
-import { formatSessionDate, SLOT_LABELS } from '@/lib/sessions'
+import { formatSessionDate, MAX_BULK_UPDATE_SESSIONS, SLOT_LABELS } from '@/lib/sessions'
 import type { RosterSession } from '@/lib/rosters'
 import {
   addMemberToSession,
@@ -244,26 +244,48 @@ function BulkSettingsForm({
 
         <button
           type="submit"
-          disabled={pending || selectedIds.length === 0}
+          disabled={
+            pending || selectedIds.length === 0 || selectedIds.length > MAX_BULK_UPDATE_SESSIONS
+          }
           className="label-caps inline-block self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60"
         >
           {pending
             ? 'Application…'
-            : // Plural everywhere except exactly 1 — "0 demi-journées cochées"
-              // reads correctly once every half-day is unticked, not as the
-              // false-singular "0 demi-journée cochée" `> 1` would produce.
-              // `> 1`, not `!== 1`: French takes the SINGULAR at zero, so
+            : // `> 1`, not `!== 1`: French takes the singular at zero, so
               // "0 demi-journée cochée" is correct. Every other count in
-              // this codebase follows the same rule — "0 archer inscrit"
-              // in Permanences.tsx, "0 place restante" in
-              // PublicRegistration.tsx — and a reviewer confirmed it in
-              // cycle 6. Do not "fix" this to `!== 1`.
+              // this codebase follows the same rule — Permanences.tsx's own
+              // inscrit/inscrits count and PublicRegistration.tsx's
+              // place(s) restante(s) both stay singular at zero too.
               `Appliquer aux ${selectedIds.length} demi-journée${selectedIds.length > 1 ? 's' : ''} cochée${selectedIds.length > 1 ? 's' : ''}`}
         </button>
+
+        {selectedIds.length > MAX_BULK_UPDATE_SESSIONS && (
+          // updateSessions refuses above this count outright — a publisher
+          // must never be able to submit a selection the server will
+          // certainly reject. This is why the message names the limit
+          // rather than just saying "too many": the fix is to tick fewer,
+          // and the number says how many fewer.
+          <p role="alert" className="text-sm text-alerte">
+            Trop de demi-journées sélectionnées ({selectedIds.length}). Décochez-en pour revenir
+            à {MAX_BULK_UPDATE_SESSIONS} au maximum.
+          </p>
+        )}
 
         {state.error && (
           <p role="alert" className="text-sm text-alerte">
             {state.error}
+          </p>
+        )}
+
+        {!pending && !state.error && state.error !== undefined && (
+          // A write that can touch up to 200 rows at once is the one place
+          // on this screen where "did that do anything?" is a real
+          // question — the cards refresh via revalidateRoster(), but that
+          // alone is easy to miss against thirty of them. role="status",
+          // not "alert": this is a success confirmation, matching how
+          // PublicRegistration.tsx announces its own confirmation.
+          <p role="status" className="text-sm text-foret">
+            Demi-journées mises à jour.
           </p>
         )}
       </form>

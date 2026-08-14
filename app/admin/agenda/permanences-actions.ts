@@ -6,6 +6,7 @@ import type { TablesUpdate } from '@/lib/supabase/types'
 import {
   countSessions,
   generateSessions,
+  MAX_BULK_UPDATE_SESSIONS,
   parsePlaces,
   parseSlots,
   parseTarget,
@@ -268,9 +269,13 @@ export async function deleteRegistration(formData: FormData) {
  * on event_sessions is the gate.
  */
 
-// A bound of its own, not MAX_GENERATED_SESSIONS: the two guard different
+// MAX_BULK_UPDATE_SESSIONS lives in lib/sessions.ts, not here: a bound of
+// its own, not MAX_GENERATED_SESSIONS above (the two guard different
 // things, and reusing one for both would mean changing either's reasoning
-// silently changes the other's limit.
+// silently changes the other's limit), and declared in a plain module
+// rather than this 'use server' file so RosterEditor.tsx can import the
+// same number to disable its apply button before a publisher can submit a
+// selection the server will certainly refuse.
 //
 // .in('id', ids) becomes a PostgREST query-string filter — each uuid is 36
 // characters plus a separator, roughly 43 bytes once the filter's quoting is
@@ -281,7 +286,6 @@ export async function deleteRegistration(formData: FormData) {
 // events, not as hundreds of sessions under one. 200 ids is ~8.6 KB: several
 // times any real bulk selection, while staying an order of magnitude under
 // typical proxy limits.
-const MAX_BULK_UPDATE_SESSIONS = 200
 
 export async function updateSessions(formData: FormData) {
   const supabase = await createServerClient()
