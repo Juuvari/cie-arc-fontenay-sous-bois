@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createServerClient } from '@/lib/supabase/server'
 import type { TablesUpdate } from '@/lib/supabase/types'
 import {
+  BULK_NOTE_MAX_LENGTH,
   countSessions,
   generateSessions,
   MAX_BULK_UPDATE_SESSIONS,
@@ -317,7 +318,15 @@ export async function updateSessions(formData: FormData) {
   }
 
   if (formData.get('applyNote') === 'on') {
-    patch.note = String(formData.get('note') ?? '').trim()
+    const note = String(formData.get('note') ?? '').trim()
+    // maxLength on the input is a DOM constraint a crafted request ignores
+    // outright — the column is unbounded `text`, and this bulk path writes
+    // whatever it receives across up to MAX_BULK_UPDATE_SESSIONS rows at
+    // once. BULK_NOTE_MAX_LENGTH backs both that maxLength and this refusal.
+    if (note.length > BULK_NOTE_MAX_LENGTH) {
+      return { error: `La note dépasse ${BULK_NOTE_MAX_LENGTH} caractères.` }
+    }
+    patch.note = note
   }
 
   if (formData.get('applyPublicRegistration') === 'on') {

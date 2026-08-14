@@ -345,10 +345,20 @@ test.describe.serial('bulk half-day configuration', () => {
     })
     await expect(applyButton).toBeVisible()
 
-    await form.locator('input[name="applyPublicCapacity"]').check()
-    await form.locator('input[name="publicCapacity"]').fill(String(BULK_CAPACITY))
-    await form.locator('input[name="applyPublicRegistration"]').check()
-    await form.locator('input[name="publicRegistration"]').check()
+    // getByLabel, not a CSS `input[name]` selector, is what actually proves
+    // each control has a distinct accessible name — the bug this bulk bar
+    // shipped with was that every setting's checkbox and its "appliquer"
+    // twin shared one <label>, so only the FIRST labelable descendant of
+    // each pair had a name at all. A CSS selector would pass on that broken
+    // markup just as readily as on the fix; getByLabel cannot.
+    // exact: true throughout — getByLabel's default substring match would
+    // otherwise let 'Places' match the "Appliquer Places" checkbox's own
+    // (sr-only-suffixed) accessible name too, defeating the point of
+    // giving the two controls distinct names in the first place.
+    await form.getByLabel('Appliquer Places', { exact: true }).check()
+    await form.getByLabel('Places', { exact: true }).fill(String(BULK_CAPACITY))
+    await form.getByLabel('Appliquer Ouvert au public', { exact: true }).check()
+    await form.getByLabel('Ouvert au public', { exact: true }).check()
 
     await applyButton.click()
     await expect(form.getByRole('status')).toBeVisible()
@@ -379,8 +389,8 @@ test.describe.serial('bulk half-day configuration', () => {
     })
     await expect(applyButton).toBeVisible()
 
-    await form.locator('input[name="applyTarget"]').check()
-    await form.locator('input[name="target"]').fill(String(BULK_TARGET))
+    await form.getByLabel('Appliquer Personnes', { exact: true }).check()
+    await form.getByLabel('Personnes', { exact: true }).fill(String(BULK_TARGET))
 
     await applyButton.click()
     await expect(form.getByRole('status')).toBeVisible()

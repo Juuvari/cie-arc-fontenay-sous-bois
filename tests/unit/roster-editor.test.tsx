@@ -343,4 +343,50 @@ describe('RosterEditor', () => {
     const html = render([])
     expect(html).not.toContain('name="applyTarget"')
   })
+
+  it('gives every bulk-bar control its own label via a distinct htmlFor/id pair', () => {
+    // The regression this guards: each setting used to be ONE <label>
+    // wrapping BOTH the "appliquer" checkbox and the state control. A
+    // <label>'s labelled control is its first labelable descendant, so
+    // target/note/publicRegistration/publicCapacity had no accessible name
+    // at all, and clicking the visible setting text toggled the *apply*
+    // checkbox instead — the mis-click that closes every ticked half-day.
+    // Asserting id/for pairing, not just that both names appear somewhere
+    // in the document, is what a shared-label regression would still pass
+    // if only checked for presence.
+    const html = render([session()])
+    const pairs: [id: string, name: string][] = [
+      ['applyTarget', 'applyTarget'],
+      ['bulkTarget', 'target'],
+      ['applyNote', 'applyNote'],
+      ['bulkNote', 'note'],
+      ['applyPublicRegistration', 'applyPublicRegistration'],
+      ['bulkPublicRegistration', 'publicRegistration'],
+      ['applyPublicCapacity', 'applyPublicCapacity'],
+      ['bulkPublicCapacity', 'publicCapacity'],
+    ]
+    for (const [id, name] of pairs) {
+      expect(html).toContain(`for="${id}"`)
+      // Not `id="${id}" name="${name}"` as one literal substring: React's
+      // SSR output reorders `name` to the end of a form control's attributes
+      // regardless of JSX source order, so the two must be found on the same
+      // <input>, not adjacent.
+      const start = html.indexOf(`id="${id}"`)
+      expect(start).toBeGreaterThan(-1)
+      const tag = html.slice(html.lastIndexOf('<input', start), html.indexOf('/>', start))
+      expect(tag).toContain(`name="${name}"`)
+    }
+  })
+
+  it('gives each of the four apply checkboxes a distinct accessible name', () => {
+    // The visible word stays "Appliquer" everywhere — the explanatory
+    // paragraph quotes it verbatim — but four checkboxes all named
+    // "Appliquer" alone would be indistinguishable to a screen-reader user
+    // (and to getByLabel('Appliquer') in the e2e suite). Each one's label
+    // carries an sr-only suffix naming which setting it applies.
+    const html = render([session()])
+    for (const suffix of ['Personnes', 'Note', 'Ouvert au public', 'Places']) {
+      expect(html).toContain(`Appliquer<span class="sr-only"> ${suffix}</span>`)
+    }
+  })
 })

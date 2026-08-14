@@ -186,6 +186,35 @@ describe('updateSessions', () => {
     })
   })
 
+  it('writes an empty note across every ticked half-day when applyNote is ticked and the field is blank', async () => {
+    // Deliberately NOT refused: blanking notes across many days is a
+    // capability the spec wants, the same reasoning that gives every
+    // setting its own checkbox instead of "blank means leave alone". The
+    // guard against the *unintentional* case (a note field nobody typed
+    // into) lives client-side, as a confirm() in RosterEditor.tsx — this
+    // action's job is only to do exactly what it's told once the write
+    // reaches it.
+    await updateSessions(bulkFormData({ applyNote: 'on', note: '' }))
+    expect(chain.update).toHaveBeenCalledWith({ note: '' })
+  })
+
+  it('refuses a note longer than BULK_NOTE_MAX_LENGTH', async () => {
+    // maxLength on the <input> is a DOM constraint a crafted request
+    // ignores outright — the column is unbounded `text`, and this path
+    // multiplies whatever it receives across up to MAX_BULK_UPDATE_SESSIONS
+    // rows. The server must refuse independently of the client.
+    const tooLong = 'x'.repeat(501)
+    const result = await updateSessions(bulkFormData({ applyNote: 'on', note: tooLong }))
+    expect(result).toEqual({ error: 'La note dépasse 500 caractères.' })
+    expect(chain.update).not.toHaveBeenCalled()
+  })
+
+  it('accepts a note exactly at BULK_NOTE_MAX_LENGTH', async () => {
+    const atLimit = 'x'.repeat(500)
+    await updateSessions(bulkFormData({ applyNote: 'on', note: atLimit }))
+    expect(chain.update).toHaveBeenCalledWith({ note: atLimit })
+  })
+
   it('closes every ticked half-day when the apply box is ticked and the value is not', async () => {
     // The case the per-setting checkboxes exist for: without them an
     // unticked box is ambiguous between "close them" and "don't touch".

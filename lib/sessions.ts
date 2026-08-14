@@ -31,6 +31,23 @@ export const SLOT_LABELS: Record<Slot, string> = {
 // letting a publisher submit something the server will certainly reject.
 export const MAX_BULK_UPDATE_SESSIONS = 200
 
+// A generous cap for "accueil à partir de 9h" style text, not a hard
+// technical limit — the per-session note field has none at all, but the
+// bulk path multiplies whatever it receives across every ticked half-day,
+// so a runaway paste here has up to MAX_BULK_UPDATE_SESSIONS' worth of the
+// blast radius of the per-session field. 500 characters is several
+// sentences, well past what a permanence note has ever needed, while still
+// catching a pasted paragraph.
+//
+// Declared here, next to MAX_BULK_UPDATE_SESSIONS, for the same reason that
+// one lives here rather than in permanences-actions.ts: one number must back
+// both RosterEditor.tsx's `maxLength` and updateSessions' own refusal, and a
+// 'use server' file may only export async functions. `maxLength` alone is a
+// DOM constraint a crafted request ignores outright — the column is
+// unbounded `text` and updateSessions performed no length check of its own
+// until this constant gave it one.
+export const BULK_NOTE_MAX_LENGTH = 500
+
 /** matin always before apres_midi, whatever order the caller supplied. */
 const SLOT_ORDER: Slot[] = ['matin', 'apres_midi']
 

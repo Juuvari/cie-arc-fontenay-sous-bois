@@ -1,7 +1,12 @@
 'use client'
 
 import { useActionState, useState } from 'react'
-import { formatSessionDate, MAX_BULK_UPDATE_SESSIONS, SLOT_LABELS } from '@/lib/sessions'
+import {
+  BULK_NOTE_MAX_LENGTH,
+  formatSessionDate,
+  MAX_BULK_UPDATE_SESSIONS,
+  SLOT_LABELS,
+} from '@/lib/sessions'
 import type { RosterSession } from '@/lib/rosters'
 import {
   addMemberToSession,
@@ -160,14 +165,6 @@ function GenerateRosterForm({ eventId, eventSlug }: { eventId: string; eventSlug
   )
 }
 
-// A generous cap for "accueil à partir de 9h" style text, not a hard
-// technical limit — the per-session note field (below) has none at all, but
-// the bulk path multiplies whatever it receives across every ticked
-// half-day, so a runaway paste here has ~30x the blast radius of the
-// per-session field. 500 characters is several sentences, well past what a
-// permanence note has ever needed, while still catching a pasted paragraph.
-const BULK_NOTE_MAX_LENGTH = 500
-
 function BulkSettingsForm({
   eventId,
   eventSlug,
@@ -190,7 +187,35 @@ function BulkSettingsForm({
         Un réglage non coché n’est pas modifié.
       </p>
 
-      <form action={formAction} className="flex flex-col gap-3">
+      <form
+        action={formAction}
+        className="flex flex-col gap-3"
+        // A ticked "appliquer" beside an empty note is indistinguishable,
+        // on the wire, from a deliberate "blank every note" — and that IS a
+        // capability the spec wants (each setting has its own checkbox
+        // rather than "blank means leave alone"). What's missing is only a
+        // way to catch the *unintentional* case: a note field left empty
+        // because nobody typed into it. Same precedent as the per-session
+        // delete button below (deleteFormAction in SessionCard): a
+        // confirm() that names exactly what will be destroyed, so a
+        // publisher who really means it can still say yes.
+        onSubmit={(event) => {
+          const form = event.currentTarget
+          const applyNote = (form.elements.namedItem('applyNote') as HTMLInputElement | null)
+            ?.checked
+          const note = (form.elements.namedItem('note') as HTMLInputElement | null)?.value ?? ''
+          if (applyNote && note.trim() === '') {
+            const count = selectedIds.length
+            if (
+              !confirm(
+                `La note est vide : elle sera effacée sur ${count} demi-journée${count > 1 ? 's' : ''} sélectionnée${count > 1 ? 's' : ''}. Continuer ?`,
+              )
+            ) {
+              event.preventDefault()
+            }
+          }
+        }}
+      >
         <input type="hidden" name="eventId" value={eventId} />
         <input type="hidden" name="slug" value={eventSlug} />
         {/* One hidden input per ticked half-day. Selection lives in React
@@ -200,40 +225,96 @@ function BulkSettingsForm({
           <input key={id} type="hidden" name="sessionIds" value={id} />
         ))}
 
+        {/*
+          Each setting is TWO controls — the "appliquer" checkbox and the
+          state itself — and a <label> can only ever name its first
+          labelable descendant. Wrapping both in one <label> (the shape this
+          replaced) left target/note/publicRegistration/publicCapacity with
+          no accessible name at all, and made clicking the visible setting
+          text toggle the *apply* checkbox instead — the exact mis-click
+          that closes every ticked half-day. Every control below therefore
+          gets its own <label htmlFor> / id pair, this file's established
+          convention (see EventEditor.tsx's `excerpt` field). Static ids are
+          safe here: this bar renders once per page, unlike the per-session
+          fields in SessionCard below which repeat once per card and must
+          keep relying on implicit single-control label wrapping.
+        */}
         <div className="flex flex-wrap items-end gap-4">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="applyTarget" />
-            <span className="label-caps text-foret">Personnes</span>
-            <input type="number" name="target" min={0} className="w-20 rounded-sm border p-2" />
-          </label>
+          <div className="flex items-center gap-3">
+            {/* The visible word stays exactly "Appliquer" — the explanatory
+                paragraph below quotes it verbatim. The sr-only suffix is
+                what keeps the four apply checkboxes from sharing one
+                accessible name: without it, "Appliquer" alone would name
+                all four identically, and a screen-reader user (or a
+                getByLabel('Appliquer') query) could not tell them apart. */}
+            <label className="flex items-center gap-2" htmlFor="applyTarget">
+              <input type="checkbox" id="applyTarget" name="applyTarget" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Personnes</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-2" htmlFor="bulkTarget">
+              <span className="label-caps text-foret">Personnes</span>
+              <input
+                type="number"
+                id="bulkTarget"
+                name="target"
+                min={0}
+                className="w-20 rounded-sm border p-2"
+              />
+            </label>
+          </div>
 
-          <label className="flex flex-1 items-center gap-2">
-            <input type="checkbox" name="applyNote" />
-            <span className="label-caps text-foret">Note</span>
-            <input
-              type="text"
-              name="note"
-              maxLength={BULK_NOTE_MAX_LENGTH}
-              className="w-full rounded-sm border p-2"
-            />
-          </label>
+          <div className="flex flex-1 items-center gap-3">
+            <label className="flex items-center gap-2" htmlFor="applyNote">
+              <input type="checkbox" id="applyNote" name="applyNote" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Note</span>
+              </span>
+            </label>
+            <label className="flex flex-1 items-center gap-2" htmlFor="bulkNote">
+              <span className="label-caps text-foret">Note</span>
+              <input
+                type="text"
+                id="bulkNote"
+                name="note"
+                maxLength={BULK_NOTE_MAX_LENGTH}
+                className="w-full rounded-sm border p-2"
+              />
+            </label>
+          </div>
 
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="applyPublicRegistration" />
-            <span className="label-caps text-foret">Ouvert au public</span>
-            <input type="checkbox" name="publicRegistration" />
-          </label>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2" htmlFor="applyPublicRegistration">
+              <input type="checkbox" id="applyPublicRegistration" name="applyPublicRegistration" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Ouvert au public</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-2" htmlFor="bulkPublicRegistration">
+              <span className="label-caps text-foret">Ouvert au public</span>
+              <input type="checkbox" id="bulkPublicRegistration" name="publicRegistration" />
+            </label>
+          </div>
 
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="applyPublicCapacity" />
-            <span className="label-caps text-foret">Places</span>
-            <input
-              type="number"
-              name="publicCapacity"
-              min={0}
-              className="w-20 rounded-sm border p-2"
-            />
-          </label>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2" htmlFor="applyPublicCapacity">
+              <input type="checkbox" id="applyPublicCapacity" name="applyPublicCapacity" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Places</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-2" htmlFor="bulkPublicCapacity">
+              <span className="label-caps text-foret">Places</span>
+              <input
+                type="number"
+                id="bulkPublicCapacity"
+                name="publicCapacity"
+                min={0}
+                className="w-20 rounded-sm border p-2"
+              />
+            </label>
+          </div>
         </div>
 
         <p className="text-secondaire">
