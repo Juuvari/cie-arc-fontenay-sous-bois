@@ -376,6 +376,38 @@ describe('a publisher', () => {
     }
   })
 
+  it('gets both rows back from a bulk UPDATE...SELECT', async () => {
+    // app/admin/agenda/permanences-actions.ts's updateSessions() tells
+    // "matched nothing" from "matched everything" only by counting the rows
+    // .update(patch).select('id') returns — and that return depends on a
+    // SELECT *policy* existing on event_sessions, not merely a grant
+    // (0010_session_rosters.sql:54-56 grants it under is_approved_member()).
+    // Every publisher is necessarily an approved member, so this must always
+    // come back with one row per id touched. If a later cycle narrows that
+    // policy, updateSessions would start reporting every successful bulk
+    // apply as "Aucune demi-journée modifiée." with nothing here to notice —
+    // this test is what would turn red instead.
+    const { client, userId } = await createPublisherClient()
+    try {
+      const { data, error } = await client
+        .from('event_sessions')
+        .update({ target: 3 })
+        .in('id', [matinId, apresMidiId])
+        .eq('event_id', eventId)
+        .select('id')
+      expect(error).toBeNull()
+      expect(data).toHaveLength(2)
+    } finally {
+      // Restore the fixture's target so later tests in this file don't
+      // inherit this write.
+      await serviceClient()
+        .from('event_sessions')
+        .update({ target: 2 })
+        .in('id', [matinId, apresMidiId])
+      await deleteUser(userId)
+    }
+  })
+
   it('signs another member up and removes them again', async () => {
     const { client, userId } = await createPublisherClient()
     const member = await approvedMember()

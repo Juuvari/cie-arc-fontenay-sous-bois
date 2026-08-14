@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import {
   createApprovedMember,
   createPendingMember,
+  createPublisher,
   deletePublisher,
 } from './fixtures'
 import { createClient } from '@supabase/supabase-js'
@@ -217,5 +218,219 @@ test.describe.serial('permanences roster', () => {
       // session_registrations cascades from event_sessions and is cleared
       // by test.afterAll deleting the event; nothing more to undo here.
     }
+  })
+})
+
+// Same French date format RosterEditor.tsx's formatSessionDate() produces
+// (lib/sessions.ts), duplicated rather than imported: this file's other
+// helpers all come from ./fixtures, never from app code, so the spec stays
+// a black-box check of what a browser actually renders.
+const BULK_DATE_FORMAT = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+function frenchDate(sessionDate: string): string {
+  return BULK_DATE_FORMAT.format(new Date(`${sessionDate}T00:00:00Z`))
+}
+
+test.describe.serial('bulk half-day configuration', () => {
+  const BULK_PASSWORD = 'motdepasse-de-test-45'
+  const BULK_EMAIL = `permanences-groupe-${STAMP}@example.test`
+  const BULK_EVENT_SLUG = `permanences-groupe-${STAMP}`
+  const BULK_EVENT_TITLE = `Championnat régional ${STAMP}`
+
+  // Fixed and clear of both this file's own SESSION_DATE (2027-03-20) and
+  // agenda.spec.ts's fixtures (2027-01, 2027-05/06, 2027-09, 2027-11), for
+  // the same reason SESSION_DATE is: a concurrent run must not collide on
+  // the same rows.
+  const BULK_DATES = ['2027-04-05', '2027-04-06', '2027-04-07', '2027-04-08']
+  const INITIAL_TARGET = 2
+  const BULK_CAPACITY = 15
+  const BULK_TARGET = 6
+
+  let bulkPublisherId: string
+  let bulkEventId: string
+
+  function sessionCheckbox(page: import('@playwright/test').Page, sessionDate: string) {
+    return page.getByRole('checkbox', {
+      name: `Sélectionner ${frenchDate(sessionDate)}, Matin`,
+    })
+  }
+
+  function sessionCard(page: import('@playwright/test').Page, sessionDate: string) {
+    return page.getByRole('listitem').filter({ has: sessionCheckbox(page, sessionDate) })
+  }
+
+  function bulkForm(page: import('@playwright/test').Page) {
+    // The only <form> on the screen with a field named applyTarget — every
+    // per-session card has its own form, but none of those apply* checkboxes
+    // belong to it, so this scoping is what keeps the bulk fields from
+    // colliding with a session card's identically-named target/note/
+    // publicRegistration/publicCapacity inputs.
+    return page.locator('form').filter({ has: page.locator('input[name="applyTarget"]') })
+  }
+
+  test.beforeAll(async () => {
+    bulkPublisherId = await createPublisher(BULK_EMAIL, BULK_PASSWORD)
+
+    const { data: event, error: eventError } = await admin
+      .from('events')
+      .insert({
+        slug: BULK_EVENT_SLUG,
+        title: BULK_EVENT_TITLE,
+        category_slug: 'concours',
+        // 'membres', not 'public': the original describe block above needs
+        // 'public' for a specific reason its own comment gives (a
+        // members-only parent would hide the roster for the wrong reason —
+        // the event itself 404ing for a signed-out caller — and the leak
+        // test would pass without proving anything about
+        // list_event_sessions()'s own grant). Nothing in this block tests
+        // signed-out or public-agenda visibility; the screen under test is
+        // /admin/agenda/[id]/permanences, reachable by id regardless of
+        // visibility. 'membres' keeps this fixture off the live public
+        // agenda and homepage for the run's duration.
+        visibility: 'membres',
+        place: '',
+        excerpt: '',
+        starts_at: `${BULK_DATES[0]}T08:00:00Z`,
+      })
+      .select('id')
+      .single()
+    if (eventError) throw eventError
+    bulkEventId = event.id
+
+    const { error: sessionsError } = await admin.from('event_sessions').insert(
+      BULK_DATES.map((sessionDate) => ({
+        event_id: bulkEventId,
+        session_date: sessionDate,
+        slot: 'matin',
+        target: INITIAL_TARGET,
+      })),
+    )
+    if (sessionsError) throw sessionsError
+  })
+
+  test.afterAll(async () => {
+    // event_sessions cascades from events (on delete cascade), same as the
+    // describe block above — deleting the event alone is enough. This is
+    // the teardown gallery.spec.ts's own album is still missing; this suite
+    // must not add a second copy of that debt.
+    const { error } = await admin.from('events').delete().eq('id', bulkEventId)
+    if (error) throw error
+
+    await deletePublisher(bulkPublisherId)
+  })
+
+  async function signInBulk(page: import('@playwright/test').Page) {
+    await page.goto('/connexion')
+    await page.getByLabel('Adresse e-mail').fill(BULK_EMAIL)
+    await page.getByLabel('Mot de passe').fill(BULK_PASSWORD)
+    await page.getByRole('button', { name: 'Se connecter' }).click()
+    await expect(page).toHaveURL(/\/admin\/articles/)
+  }
+
+  test('applying a setting to every ticked half-day updates all four', async ({ page }) => {
+    await signInBulk(page)
+    await page.goto(`/admin/agenda/${bulkEventId}/permanences`)
+
+    const form = bulkForm(page)
+    // All four half-days start selected (RosterEditor.tsx tracks exclusions,
+    // not selections, so anything freshly loaded is ticked by default).
+    const applyButton = form.getByRole('button', {
+      name: 'Appliquer aux 4 demi-journées cochées',
+    })
+    await expect(applyButton).toBeVisible()
+
+    // getByLabel, not a CSS `input[name]` selector, is what actually proves
+    // each control has a distinct accessible name — the bug this bulk bar
+    // shipped with was that every setting's checkbox and its "appliquer"
+    // twin shared one <label>, so only the FIRST labelable descendant of
+    // each pair had a name at all. A CSS selector would pass on that broken
+    // markup just as readily as on the fix; getByLabel cannot.
+    // exact: true throughout — getByLabel's default substring match would
+    // otherwise let 'Places' match the "Appliquer Places" checkbox's own
+    // (sr-only-suffixed) accessible name too, defeating the point of
+    // giving the two controls distinct names in the first place.
+    await form.getByLabel('Appliquer Places', { exact: true }).check()
+    await form.getByLabel('Places', { exact: true }).fill(String(BULK_CAPACITY))
+    await form.getByLabel('Appliquer Ouvert au public', { exact: true }).check()
+    await form.getByLabel('Ouvert au public', { exact: true }).check()
+
+    await applyButton.click()
+    await expect(form.getByRole('status')).toBeVisible()
+
+    await page.reload()
+
+    for (const sessionDate of BULK_DATES) {
+      const card = sessionCard(page, sessionDate)
+      await expect(card.locator('input[name="publicCapacity"]')).toHaveValue(
+        String(BULK_CAPACITY),
+      )
+      await expect(card.locator('input[name="publicRegistration"]')).toBeChecked()
+    }
+  })
+
+  test('an unticked half-day keeps its previous value while the rest take the new one', async ({
+    page,
+  }) => {
+    await signInBulk(page)
+    await page.goto(`/admin/agenda/${bulkEventId}/permanences`)
+
+    const untouchedDate = BULK_DATES[1]
+    await sessionCheckbox(page, untouchedDate).uncheck()
+
+    const form = bulkForm(page)
+    const applyButton = form.getByRole('button', {
+      name: 'Appliquer aux 3 demi-journées cochées',
+    })
+    await expect(applyButton).toBeVisible()
+
+    await form.getByLabel('Appliquer Personnes', { exact: true }).check()
+    await form.getByLabel('Personnes', { exact: true }).fill(String(BULK_TARGET))
+
+    await applyButton.click()
+    await expect(form.getByRole('status')).toBeVisible()
+
+    await page.reload()
+
+    // The point of the checkboxes: a half-day nobody ticks is left
+    // byte-for-byte alone. Case 1 alone would pass on a version that
+    // ignores the selection entirely and writes every session regardless.
+    await expect(sessionCard(page, untouchedDate).locator('input[name="target"]')).toHaveValue(
+      String(INITIAL_TARGET),
+    )
+
+    for (const sessionDate of BULK_DATES.filter((date) => date !== untouchedDate)) {
+      await expect(sessionCard(page, sessionDate).locator('input[name="target"]')).toHaveValue(
+        String(BULK_TARGET),
+      )
+    }
+  })
+
+  test('"Tout décocher" drops the selection to zero and the apply button reads the singular', async ({
+    page,
+  }) => {
+    // tests/unit/roster-editor.test.tsx is renderToStaticMarkup throughout,
+    // so it can never reach zero selected — every session is ticked on
+    // first render by design, and nothing there can click a button. This is
+    // the only route to a zero-selection, and the only place anywhere that
+    // exercises the singular-at-zero rule commit fec0a8a exists for
+    // ("Appliquer aux 0 demi-journée cochée", not "demi-journées cochées" —
+    // French takes the singular at zero).
+    await signInBulk(page)
+    await page.goto(`/admin/agenda/${bulkEventId}/permanences`)
+
+    await page.getByRole('button', { name: 'Tout décocher' }).click()
+
+    const form = bulkForm(page)
+    const applyButton = form.getByRole('button', {
+      name: 'Appliquer aux 0 demi-journée cochée',
+    })
+    await expect(applyButton).toBeVisible()
+    await expect(applyButton).toBeDisabled()
   })
 })

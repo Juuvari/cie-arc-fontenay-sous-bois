@@ -1,7 +1,12 @@
 'use client'
 
-import { useActionState } from 'react'
-import { formatSessionDate, SLOT_LABELS } from '@/lib/sessions'
+import { useActionState, useState } from 'react'
+import {
+  BULK_NOTE_MAX_LENGTH,
+  formatSessionDate,
+  MAX_BULK_UPDATE_SESSIONS,
+  SLOT_LABELS,
+} from '@/lib/sessions'
 import type { RosterSession } from '@/lib/rosters'
 import {
   addMemberToSession,
@@ -9,6 +14,7 @@ import {
   generateRoster,
   removeMemberFromSession,
   updateSession,
+  updateSessions,
 } from '@/app/admin/agenda/permanences-actions'
 import { RegistrantList, type Registrant } from '@/components/admin/RegistrantList'
 
@@ -159,18 +165,231 @@ function GenerateRosterForm({ eventId, eventSlug }: { eventId: string; eventSlug
   )
 }
 
+function BulkSettingsForm({
+  eventId,
+  eventSlug,
+  selectedIds,
+}: {
+  eventId: string
+  eventSlug: string
+  selectedIds: string[]
+}) {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(
+    async (_prev, formData) => (await updateSessions(formData)) ?? {},
+    {},
+  )
+
+  return (
+    <section className="mb-8 rounded-sm bg-parchemin-2 p-4">
+      <h2 className="mb-2 text-xl">Configurer plusieurs demi-journées</h2>
+      <p className="mb-4 text-secondaire">
+        Cochez les réglages à appliquer, puis les demi-journées concernées ci-dessous.
+        Un réglage non coché n’est pas modifié.
+      </p>
+
+      <form
+        action={formAction}
+        className="flex flex-col gap-3"
+        // A ticked "appliquer" beside an empty note is indistinguishable,
+        // on the wire, from a deliberate "blank every note" — and that IS a
+        // capability the spec wants (each setting has its own checkbox
+        // rather than "blank means leave alone"). What's missing is only a
+        // way to catch the *unintentional* case: a note field left empty
+        // because nobody typed into it. Same precedent as the per-session
+        // delete button below (deleteFormAction in SessionCard): a
+        // confirm() that names exactly what will be destroyed, so a
+        // publisher who really means it can still say yes.
+        onSubmit={(event) => {
+          const form = event.currentTarget
+          const applyNote = (form.elements.namedItem('applyNote') as HTMLInputElement | null)
+            ?.checked
+          const note = (form.elements.namedItem('note') as HTMLInputElement | null)?.value ?? ''
+          if (applyNote && note.trim() === '') {
+            const count = selectedIds.length
+            if (
+              !confirm(
+                `La note est vide : elle sera effacée sur ${count} demi-journée${count > 1 ? 's' : ''} sélectionnée${count > 1 ? 's' : ''}. Continuer ?`,
+              )
+            ) {
+              event.preventDefault()
+            }
+          }
+        }}
+      >
+        <input type="hidden" name="eventId" value={eventId} />
+        <input type="hidden" name="slug" value={eventSlug} />
+        {/* One hidden input per ticked half-day. Selection lives in React
+            state rather than in the DOM, so the cards do not have to sit
+            inside this form. */}
+        {selectedIds.map((id) => (
+          <input key={id} type="hidden" name="sessionIds" value={id} />
+        ))}
+
+        {/*
+          Each setting is TWO controls — the "appliquer" checkbox and the
+          state itself — and a <label> can only ever name its first
+          labelable descendant. Wrapping both in one <label> (the shape this
+          replaced) left target/note/publicRegistration/publicCapacity with
+          no accessible name at all, and made clicking the visible setting
+          text toggle the *apply* checkbox instead — the exact mis-click
+          that closes every ticked half-day. Every control below therefore
+          gets its own <label htmlFor> / id pair, this file's established
+          convention (see EventEditor.tsx's `excerpt` field). Static ids are
+          safe here: this bar renders once per page, unlike the per-session
+          fields in SessionCard below which repeat once per card and must
+          keep relying on implicit single-control label wrapping.
+        */}
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="flex items-center gap-3">
+            {/* The visible word stays exactly "Appliquer" — the explanatory
+                paragraph below quotes it verbatim. The sr-only suffix is
+                what keeps the four apply checkboxes from sharing one
+                accessible name: without it, "Appliquer" alone would name
+                all four identically, and a screen-reader user (or a
+                getByLabel('Appliquer') query) could not tell them apart. */}
+            <label className="flex items-center gap-2" htmlFor="applyTarget">
+              <input type="checkbox" id="applyTarget" name="applyTarget" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Personnes</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-2" htmlFor="bulkTarget">
+              <span className="label-caps text-foret">Personnes</span>
+              <input
+                type="number"
+                id="bulkTarget"
+                name="target"
+                min={0}
+                className="w-20 rounded-sm border p-2"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-1 items-center gap-3">
+            <label className="flex items-center gap-2" htmlFor="applyNote">
+              <input type="checkbox" id="applyNote" name="applyNote" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Note</span>
+              </span>
+            </label>
+            <label className="flex flex-1 items-center gap-2" htmlFor="bulkNote">
+              <span className="label-caps text-foret">Note</span>
+              <input
+                type="text"
+                id="bulkNote"
+                name="note"
+                maxLength={BULK_NOTE_MAX_LENGTH}
+                className="w-full rounded-sm border p-2"
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2" htmlFor="applyPublicRegistration">
+              <input type="checkbox" id="applyPublicRegistration" name="applyPublicRegistration" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Ouvert au public</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-2" htmlFor="bulkPublicRegistration">
+              <span className="label-caps text-foret">Ouvert au public</span>
+              <input type="checkbox" id="bulkPublicRegistration" name="publicRegistration" />
+            </label>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2" htmlFor="applyPublicCapacity">
+              <input type="checkbox" id="applyPublicCapacity" name="applyPublicCapacity" />
+              <span className="label-caps text-foret">
+                Appliquer<span className="sr-only"> Places</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-2" htmlFor="bulkPublicCapacity">
+              <span className="label-caps text-foret">Places</span>
+              <input
+                type="number"
+                id="bulkPublicCapacity"
+                name="publicCapacity"
+                min={0}
+                className="w-20 rounded-sm border p-2"
+              />
+            </label>
+          </div>
+        </div>
+
+        <p className="text-secondaire">
+          Ouvrir au public rend la note de ces demi-journées visible par tout le monde.
+          Cocher « appliquer » sans cocher « ouvert au public » ferme les demi-journées
+          sélectionnées.
+        </p>
+
+        <button
+          type="submit"
+          disabled={
+            pending || selectedIds.length === 0 || selectedIds.length > MAX_BULK_UPDATE_SESSIONS
+          }
+          className="label-caps inline-block self-start rounded-sm bg-foret px-6 py-3 font-semibold text-parchemin disabled:opacity-60"
+        >
+          {pending
+            ? 'Application…'
+            : // `> 1`, not `!== 1`: French takes the singular at zero, so
+              // "0 demi-journée cochée" is correct. Every other count in
+              // this codebase follows the same rule — Permanences.tsx's own
+              // inscrit/inscrits count and PublicRegistration.tsx's
+              // place(s) restante(s) both stay singular at zero too.
+              `Appliquer aux ${selectedIds.length} demi-journée${selectedIds.length > 1 ? 's' : ''} cochée${selectedIds.length > 1 ? 's' : ''}`}
+        </button>
+
+        {selectedIds.length > MAX_BULK_UPDATE_SESSIONS && (
+          // updateSessions refuses above this count outright — a publisher
+          // must never be able to submit a selection the server will
+          // certainly reject. This is why the message names the limit
+          // rather than just saying "too many": the fix is to tick fewer,
+          // and the number says how many fewer.
+          <p role="alert" className="text-sm text-alerte">
+            Trop de demi-journées sélectionnées ({selectedIds.length}). Décochez-en pour revenir
+            à {MAX_BULK_UPDATE_SESSIONS} au maximum.
+          </p>
+        )}
+
+        {state.error && (
+          <p role="alert" className="text-sm text-alerte">
+            {state.error}
+          </p>
+        )}
+
+        {!pending && !state.error && state.error !== undefined && (
+          // A write that can touch up to 200 rows at once is the one place
+          // on this screen where "did that do anything?" is a real
+          // question — the cards refresh via revalidateRoster(), but that
+          // alone is easy to miss against thirty of them. role="status",
+          // not "alert": this is a success confirmation, matching how
+          // PublicRegistration.tsx announces its own confirmation.
+          <p role="status" className="text-sm text-foret">
+            Demi-journées mises à jour.
+          </p>
+        )}
+      </form>
+    </section>
+  )
+}
+
 function SessionCard({
   session,
   eventId,
   eventSlug,
   members,
   registrants,
+  checked,
+  onToggle,
 }: {
   session: RosterSession
   eventId: string
   eventSlug: string
   members: { id: string; displayName: string }[]
   registrants: Registrant[] | null
+  checked: boolean
+  onToggle: () => void
 }) {
   const [updateState, updateFormAction, updatePending] = useActionState<FormState, FormData>(
     async (_prev, formData) => {
@@ -196,6 +415,15 @@ function SessionCard({
 
   return (
     <li className="rounded-sm bg-parchemin-2 p-4">
+      <label className="mb-2 flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onToggle}
+          aria-label={`Sélectionner ${formatSessionDate(session.sessionDate)}, ${SLOT_LABELS[session.slot]}`}
+        />
+        <span className="label-caps text-foret">Sélectionner</span>
+      </label>
       <p className="font-semibold text-foret">
         {formatSessionDate(session.sessionDate)} — {SLOT_LABELS[session.slot]}
       </p>
@@ -371,6 +599,24 @@ export function RosterEditor({
   // and from a session that was fetched and came back genuinely empty ([]).
   registrants: Record<string, Registrant[] | null>
 }) {
+  // Excluded rather than selected, deliberately. A useState initialiser
+  // runs once, so a "selected" set seeded from the first render would not
+  // include half-days created by a later generation — they would appear
+  // unticked with no way to know why. Storing the exclusions means anything
+  // new is ticked by default, which is what a publisher expects after
+  // generating a fresh range.
+  const [excluded, setExcluded] = useState<Set<string>>(() => new Set())
+
+  const selectedIds = sessions.map((s) => s.id).filter((id) => !excluded.has(id))
+
+  const toggle = (id: string) =>
+    setExcluded((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
   return (
     <>
       <h1 className="mb-2 text-3xl">Permanences</h1>
@@ -396,6 +642,29 @@ export function RosterEditor({
         <p className="text-secondaire">Aucune demi-journée pour le moment.</p>
       )}
 
+      {sessions.length > 0 && (
+        <>
+          <BulkSettingsForm eventId={eventId} eventSlug={eventSlug} selectedIds={selectedIds} />
+
+          <div className="mb-4 flex gap-4">
+            <button
+              type="button"
+              onClick={() => setExcluded(new Set())}
+              className="label-caps text-foret underline"
+            >
+              Tout cocher
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcluded(new Set(sessions.map((s) => s.id)))}
+              className="label-caps text-foret underline"
+            >
+              Tout décocher
+            </button>
+          </div>
+        </>
+      )}
+
       <ul className="space-y-4">
         {sessions.map((session) => (
           <SessionCard
@@ -404,6 +673,8 @@ export function RosterEditor({
             eventId={eventId}
             eventSlug={eventSlug}
             members={members}
+            checked={!excluded.has(session.id)}
+            onToggle={() => toggle(session.id)}
             // Deliberately not `?? []`: that would collapse an explicit
             // null (the fetch failed) into the same empty array as a
             // session that was never fetched at all, reintroducing the
