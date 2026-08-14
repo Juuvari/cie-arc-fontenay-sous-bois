@@ -283,7 +283,17 @@ test.describe.serial('bulk half-day configuration', () => {
         slug: BULK_EVENT_SLUG,
         title: BULK_EVENT_TITLE,
         category_slug: 'concours',
-        visibility: 'public',
+        // 'membres', not 'public': the original describe block above needs
+        // 'public' for a specific reason its own comment gives (a
+        // members-only parent would hide the roster for the wrong reason —
+        // the event itself 404ing for a signed-out caller — and the leak
+        // test would pass without proving anything about
+        // list_event_sessions()'s own grant). Nothing in this block tests
+        // signed-out or public-agenda visibility; the screen under test is
+        // /admin/agenda/[id]/permanences, reachable by id regardless of
+        // visibility. 'membres' keeps this fixture off the live public
+        // agenda and homepage for the run's duration.
+        visibility: 'membres',
         place: '',
         excerpt: '',
         starts_at: `${BULK_DATES[0]}T08:00:00Z`,
@@ -389,5 +399,28 @@ test.describe.serial('bulk half-day configuration', () => {
         String(BULK_TARGET),
       )
     }
+  })
+
+  test('"Tout décocher" drops the selection to zero and the apply button reads the singular', async ({
+    page,
+  }) => {
+    // tests/unit/roster-editor.test.tsx is renderToStaticMarkup throughout,
+    // so it can never reach zero selected — every session is ticked on
+    // first render by design, and nothing there can click a button. This is
+    // the only route to a zero-selection, and the only place anywhere that
+    // exercises the singular-at-zero rule commit fec0a8a exists for
+    // ("Appliquer aux 0 demi-journée cochée", not "demi-journées cochées" —
+    // French takes the singular at zero).
+    await signInBulk(page)
+    await page.goto(`/admin/agenda/${bulkEventId}/permanences`)
+
+    await page.getByRole('button', { name: 'Tout décocher' }).click()
+
+    const form = bulkForm(page)
+    const applyButton = form.getByRole('button', {
+      name: 'Appliquer aux 0 demi-journée cochée',
+    })
+    await expect(applyButton).toBeVisible()
+    await expect(applyButton).toBeDisabled()
   })
 })
