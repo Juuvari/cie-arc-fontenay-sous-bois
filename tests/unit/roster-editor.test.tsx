@@ -256,16 +256,17 @@ describe('RosterEditor', () => {
   it('ticks every half-day by default, one hidden id per session', () => {
     const html = render([session({ id: SESSION_ONE }), session({ id: SESSION_TWO })])
     expect(occurrences(html, 'name="sessionIds"')).toBe(2)
-    // toContain(`value="${SESSION_ONE}"`) alone would pass even if the bulk
-    // form's hidden sessionIds inputs carried the wrong value, because each
-    // session's own card independently renders its id four more times (as
-    // sessionId, in the update/add-member/delete/remove-member forms — the
-    // default session() fixture has one signed-up member, so
-    // RemoveMemberForm's own hidden sessionId is among these). Pinning the
-    // count — one from the bulk form plus four from the card — is what
-    // actually proves the bulk form's own hidden input holds the right id.
-    expect(occurrences(html, `value="${SESSION_ONE}"`)).toBe(5)
-    expect(occurrences(html, `value="${SESSION_TWO}"`)).toBe(5)
+    // Matching the field name and the value TOGETHER, not the value alone.
+    // `value="<uuid>"` on its own would pass even if the bulk form carried
+    // the wrong id, because each card independently repeats its own id in
+    // several hidden `sessionId` inputs. Counting every occurrence would
+    // fix that but tie this test to how many hidden fields a card happens
+    // to have — and to how many members the fixture seeds — so it would
+    // break as "expected 5, got 6" with no hint of what it was guarding.
+    // Scoped to the bulk form's own field, the expected count is 1 per
+    // session whatever the cards do.
+    expect(occurrences(html, `name="sessionIds" value="${SESSION_ONE}"`)).toBe(1)
+    expect(occurrences(html, `name="sessionIds" value="${SESSION_TWO}"`)).toBe(1)
   })
 
   it('counts the ticked half-days on the apply button', () => {
